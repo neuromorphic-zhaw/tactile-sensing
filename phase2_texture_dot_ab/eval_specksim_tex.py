@@ -81,6 +81,9 @@ def main():
                     help="default: infer from model path")
     ap.add_argument("--split", choices=["val", "test"], default="test")
     ap.add_argument("--limit", type=int, default=0)
+    ap.add_argument("--clip_idx", type=int, default=-1,
+                    help=">=0: evaluate ONLY this position in the split list "
+                         "(per-clip parallel mode); writes specksim_clip<N>.json")
     ap.add_argument("--window_events", type=int, default=200000)
     ap.add_argument("--max_events", type=int, default=1000000)
     args = ap.parse_args()
@@ -97,7 +100,9 @@ def main():
         raise KeyError(f"{key} not in {run_dir}/split.json — refusing to "
                        f"evaluate on the wrong split")
     sel = [(i, files[i]) for i in sp[key]]
-    if args.limit:
+    if args.clip_idx >= 0:
+        sel = [sel[args.clip_idx]]
+    elif args.limit:
         sel = sel[:args.limit]
     print(f"{len(sel)} {args.split} clips, cond={cond}, run={os.path.basename(run_dir)}")
 
@@ -196,11 +201,14 @@ def main():
         votes = np.zeros(n_classes, dtype=np.int64)
         n_out, wins = 0, []
         for w0 in range(0, len(ev), args.window_events):
+            wt0 = time.time()
             wc, wn = sim_run(ev[w0:w0 + args.window_events])
             n_out += wn
             wpred = int(wc.argmax())
             votes[wpred] += 1
             wins.append(wc.tolist())
+            print(f"    win @{w0}: counts={wc.tolist()} -> {wpred} "
+                  f"({(time.time()-wt0)/60:.1f} min)", flush=True)
         pred = int(votes.argmax())
         ok = bool(pred == label)
         n_ok += ok
@@ -216,7 +224,10 @@ def main():
     acc = 100.0 * n_ok / max(n, 1)
     print(f"\n== SPECKSIM {args.split.upper()} ({n} clips, {os.path.basename(run_dir)}) ==")
     print(f"  event-level accuracy : {n_ok}/{n} = {acc:.2f}%")
-    out_json = os.path.join(run_dir, f"specksim_{args.split}.json")
+    if args.clip_idx >= 0:
+        out_json = os.path.join(run_dir, f"specksim_clip{args.clip_idx}.json")
+    else:
+        out_json = os.path.join(run_dir, f"specksim_{args.split}.json")
     json.dump({"model": args.model, "cond": cond, "split": args.split,
                "window_events": args.window_events, "n_correct": n_ok, "n": n,
                "acc": acc, "clips": results}, open(out_json, "w"), indent=2)

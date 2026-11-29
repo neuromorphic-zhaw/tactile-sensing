@@ -102,14 +102,36 @@ marker layouts instead of surface geometry — nodot forces geometry-only
 features that transfer. Noise experiment tests whether forcing invariance
 (noise aug) closes the gap.
 
-## Event-level specksim — NOT YET RUN for phase 2
+## Event-level specksim (THE deployment metric — 200K windowed vote, raw touch-window events)
 
-(the only deployment-valid metric; needs the N-class port of
-eval_specksim_events.py — currently 2-class)
+N-class port: `eval_specksim_tex.py`; per-clip parallel runner
+`sweep_specksim_parallel.sh`; merge with `aggregate_specksim.py`.
 
-| model | val % | test % | notes |
-|---|---|---|---|
-| | | | |
+| model | binned test | EVENT-LEVEL test | sim gap | per-class f/c/e/s/g |
+|---|---|---|---|---|
+| nodot_evT166_s2        | 93.3 | **86.7** | -6.6  | 3/2/2/3/3 |
+| nodot_evT166_s2_drop30 | 93.3 | 80.0 | -13.3 | 3/1/3/3/2 |
+| nodot_evT166_s2_shift8 | 93.3 | **53.3** | -40! | 1/0/2/3/2 |
+| nodot_evT166_s4        | 93.3 | 80.0 | -13.3 | 2/2/3/3/2 |
+| nodot_evT332_s4        | 93.3 | 66.7 | -26.6 | 2/2/2/2/2 |
+| dot + others           | — | running (per-clip fleet) | | |
+
+### Event-level findings (2026-11-29)
+
+1. **nodot_evT166_s2 is the champion candidate: 86.7% event-level** on a
+   5-class problem (chance 20%) — small -6.6 pt sim gap. Same recipe family
+   as the phase-1 champion, consistent across both projects.
+2. **shift8 is the cautionary tale**: 93.3% binned but 53.3% event-level —
+   a -40 pt sim gap. Spatially-jittered training learns features that do
+   not transfer to async hardware dynamics at all. THIS is why binned
+   accuracy can never be the deployment metric.
+3. All noise variants lose event-level vs baseline — noise training hurts
+   hardware transfer even where binned accuracy is unchanged.
+4. edge errors persist at event level too — consistent with the intrinsic-
+   ambiguity hypothesis.
+5. Infra note: serial per-model evals degrade across clips in one process
+   (memory/backlog accumulation — 0 clips in 8h for dot; bad_alloc for
+   high-activity weights). Per-clip isolated jobs finish in 1-5 min each.
 
 ## Conclusion so far
 
