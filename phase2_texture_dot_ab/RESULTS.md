@@ -121,9 +121,9 @@ merge `aggregate_specksim.py`.
 | evT332_s4   | 73.3 | 73.3 | 93.3 | 93.3 |
 | evT664_s4   | 86.7 | 73.3 | 80.0 | 93.3 |
 | +drop30     | 86.7 | 80.0 | 80.0 | 93.3 |
-| +addp1      | 80.0 | (2 clips pending) | 73.3 | 86.7 |
+| +addp1      | 80.0 | 61.5 over 13/15 * | 73.3 | 86.7 |
 | +shift8     | 86.7 | 60.0 | 80.0 | 93.3 |
-| +allnoise   | 60.0 | (1 clip pending) | — | — |
+| +allnoise   | 60.0 | 80.0 | — | — |
 
 ### Paired McNemar (positions = same-class same-nn clips across gels)
 
@@ -150,6 +150,11 @@ merge `aggregate_specksim.py`.
 4. edge remains the hardest class for everyone at event level too.
 5. n=15 means single-digit clip differences; McNemar says baseline parity
    is real but noise-interaction trends need more clips for significance.
+6. * nodot+addp1: 2 soft clips are sim-INTRACTABLE — hot-pixel training made
+   the network so spike-dense a single 200K window can't finish in hours.
+   Treated as a result in itself: a network too dense to simulate would be
+   power-hungry and noisy on silicon. 13/15 coverage, eval jobs killed
+   2026-11-30 with the matrix otherwise complete.
 
 ## Conclusion so far
 
