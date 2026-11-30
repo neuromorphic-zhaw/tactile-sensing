@@ -1,5 +1,33 @@
 # phase2_texture_dot_ab — results & experiment map
 
+## Track 2 — phase recognition (approach/touch/retreat)
+
+**Data**: `phase/evT166/{dot,nodot}/` — per-bin phase labels (0=approach,
+1=touch, 2=retreat, -1=join-straddler masked). Touch capped at first 3 s
+so bins don't flood (allocation ~32/46/21%). Stride 1 (full temporal
+resolution, 166 steps) — segmentation is inherently temporal.
+
+**Model** (`train_phase.py` → `PhaseNet`): same verified 9-core backbone,
+3-way readout, PER-TIMESTEP logits (no temporal averaging — every
+count-bin classified independently). Stateful IAF = temporal context for
+free. Augmentation: paired temporal roll (frames+labels together) + 10%
+drop only — time-stretch would corrupt phase labels.
+
+**Two evaluations**:
+- `ph_<cond>_base` — all-surface training, per-surface breakdown ("per object")
+- `ph_<cond>_ho<Class>` — leave-one-surface-out folds, 5 per condition
+  ("in general" — does phase knowledge transfer to an unseen surface?)
+
+Run dirs: `runs/ph_<cond>_<config>/` same self-contained layout as track 1.
+Fleet: jobs 1322524-35 launched 2026-11-30.
+
+### Phase results — PENDING (fleet running)
+
+| config | dot acc | nodot acc | notes |
+|---|---|---|---|
+| base | | | per-surface breakdown |
+| hoFlat/hoCurved/hoEdge/hoSoft/hoGrid | | | LOSO generalization |
+
 ## How to read the file structure
 
 ```
