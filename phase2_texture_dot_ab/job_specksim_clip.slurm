@@ -6,5 +6,5 @@ micromamba activate speck__hpc1
 python -c "import samna" || exit 1
 VD=/cfs/earth/scratch/matheron/tactile-sensing/phase2_texture_dot_ab
 cd "$RUN_DIR"
-python -u "$VD/eval_specksim_tex.py" \
+python -u "$VD/eval_specksim_tex.py" --max_events 200000 \
     --model "$RUN_DIR/best.pt" --split test --clip_idx $CLIP_IDX

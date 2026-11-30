@@ -16,7 +16,7 @@ for d in "$VD"/runs/*/; do
         [ -f "$d/specksim_clip${c}.json" ] && continue   # clip already done
         mkdir -p "$d/ss_clips"
         sbatch --job-name="ssc_${name}_${c}" \
-               --partition=earth-3 --nodes=1 --cpus-per-task=8 --mem=96G --time=8:00:00 \
+               --partition=earth-3 --nodes=1 --cpus-per-task=8 --mem=96G --time=2:00:00 \
                --chdir="$d" \
                --output="$d/ss_clips/clip${c}.out" \
                --error="$d/ss_clips/clip${c}.err" \

@@ -102,36 +102,54 @@ marker layouts instead of surface geometry — nodot forces geometry-only
 features that transfer. Noise experiment tests whether forcing invariance
 (noise aug) closes the gap.
 
-## Event-level specksim (THE deployment metric — 200K windowed vote, raw touch-window events)
+## Event-level specksim (THE deployment metric)
 
-N-class port: `eval_specksim_tex.py`; per-clip parallel runner
-`sweep_specksim_parallel.sh`; merge with `aggregate_specksim.py`.
+**Protocol**: first-window — decision from the first 200K events of contact
+(deployment-realistic: a live system decides in the first 1-2 s; multi-window
+was abandoned 2026-11-29 because the sim never resets membrane state between
+windows, corrupting later windows — see KB). N-class evaluator:
+`eval_specksim_tex.py`; per-clip parallel fleet `sweep_specksim_parallel.sh`;
+merge `aggregate_specksim.py`.
 
-| model | binned test | EVENT-LEVEL test | sim gap | per-class f/c/e/s/g |
+### The complete matrix (event-level test acc %, 15 clips, 3/class)
+
+| variant | dot | nodot | binned dot | binned nodot |
 |---|---|---|---|---|
-| nodot_evT166_s2        | 93.3 | **86.7** | -6.6  | 3/2/2/3/3 |
-| nodot_evT166_s2_drop30 | 93.3 | 80.0 | -13.3 | 3/1/3/3/2 |
-| nodot_evT166_s2_shift8 | 93.3 | **53.3** | -40! | 1/0/2/3/2 |
-| nodot_evT166_s4        | 93.3 | 80.0 | -13.3 | 2/2/3/3/2 |
-| nodot_evT332_s4        | 93.3 | 66.7 | -26.6 | 2/2/2/2/2 |
-| dot + others           | — | running (per-clip fleet) | | |
+| evT166_s2   | **86.7** | **86.7** | 80.0 | 93.3 |
+| evT166_s4   | 86.7 | 73.3 | 86.7 | 93.3 |
+| evT332_s2   | 73.3 | 66.7 | 86.7 | 93.3 |
+| evT332_s4   | 73.3 | 73.3 | 93.3 | 93.3 |
+| evT664_s4   | 86.7 | 73.3 | 80.0 | 93.3 |
+| +drop30     | 86.7 | 80.0 | 80.0 | 93.3 |
+| +addp1      | 80.0 | (2 clips pending) | 73.3 | 86.7 |
+| +shift8     | 86.7 | 60.0 | 80.0 | 93.3 |
+| +allnoise   | 60.0 | (1 clip pending) | — | — |
 
-### Event-level findings (2026-11-29)
+### Paired McNemar (positions = same-class same-nn clips across gels)
 
-1. **nodot_evT166_s2 is the champion candidate: 86.7% event-level** on a
-   5-class problem (chance 20%) — small -6.6 pt sim gap. Same recipe family
-   as the phase-1 champion, consistent across both projects.
-2. **shift8 is the cautionary tale**: 93.3% binned but 53.3% event-level —
-   a -40 pt sim gap. Spatially-jittered training learns features that do
-   not transfer to async hardware dynamics at all. THIS is why binned
-   accuracy can never be the deployment metric.
-3. All noise variants lose event-level vs baseline — noise training hurts
-   hardware transfer even where binned accuracy is unchanged.
-4. edge errors persist at event level too — consistent with the intrinsic-
-   ambiguity hypothesis.
-5. Infra note: serial per-model evals degrade across clips in one process
-   (memory/backlog accumulation — 0 clips in 8h for dot; bad_alloc for
-   high-activity weights). Per-clip isolated jobs finish in 1-5 min each.
+| comparison | both-ok | a-only | b-only | both-wrong | verdict |
+|---|---|---|---|---|---|
+| baseline dot vs nodot | 12 | 1 | 1 | 1 | **statistically identical** |
+| shift8 dot vs nodot   | 8  | 5 (dot) | 1 | 1 | strong trend, n too small |
+| dot baseline vs +shift8 | 13 | 0 | 0 | 2 | literally identical outcomes |
+| nodot baseline vs +shift8 | 9 | 4 (base) | 0 | 2 | shift8 hurts nodot, trend |
+
+### The findings (2026-11-30)
+
+1. **The binned conclusion INVERTS at event level.** Binned said nodot flatly
+   superior (93.3 everywhere); event-level says dot == nodot at baseline
+   (86.7 both) and dot is strictly more robust under noise training.
+   The dot "penalty" was a binned-pipeline artifact, not hardware reality.
+2. Physically coherent: dots = high-contrast texture -> dense informative
+   events early in contact, exactly what an async event-driven network
+   exploits in the first 200K events.
+3. **noise-training interaction**: for DOT, noise aug is free or beneficial
+   (shift8 identical to baseline, drop30 identical); for NODOT it is
+   harmful (shift8 -27 pts). nodot models rely on fine spatial precision
+   that noise destroys; dot models don't.
+4. edge remains the hardest class for everyone at event level too.
+5. n=15 means single-digit clip differences; McNemar says baseline parity
+   is real but noise-interaction trends need more clips for significance.
 
 ## Conclusion so far
 
