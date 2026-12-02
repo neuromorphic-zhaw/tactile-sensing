@@ -21,12 +21,58 @@ drop only — time-stretch would corrupt phase labels.
 Run dirs: `runs/ph_<cond>_<config>/` same self-contained layout as track 1.
 Fleet: jobs 1322524-35 launched 2026-11-30.
 
-### Phase results — PENDING (fleet running)
+### Phase results — FINAL (binned, per-timestep accuracy)
 
-| config | dot acc | nodot acc | notes |
+| config | dot | nodot |
+|---|---|---|
+| base | **82.2%** | 69.8% |
+| hoFlat | 79.7% | 76.9% |
+| hoCurved | 72.6% | 55.6% |
+| hoEdge | 65.1% | 63.4% |
+| hoSoft | 71.8% | 71.0% |
+| hoGrid | 83.3% | 75.4% |
+| **LOSO mean** | **74.5%** | 68.5% |
+
+dot wins base (+12.4) and LOSO mean (+6.0). Entire gap is in touch/retreat;
+approach equal. retreat hardest everywhere (gradual peel-off physics +
+keypress bias). Direction separation (approach<->retreat cross-confusion)
+near-zero in binned AND streaming — networks read temporal direction.
+
+### Streaming specksim (deployment-level, continuous per-bin decode)
+
+| run | binned | streaming | note |
 |---|---|---|---|
-| base | | | per-surface breakdown |
-| hoFlat/hoCurved/hoEdge/hoSoft/hoGrid | | | LOSO generalization |
+| ph_dot_base | 82.2 | **70.2%** | best streaming |
+| ph_nodot_base | 69.8 | 55.5% | |
+| dot LOSO mean | 74.5 | ~57% | |
+
+- 230 per-clip jobs, zero failures. Per-bin decisions flickery: only
+  12-22 output spikes/bin, plus systematic touch bias developing mid-stream
+  (approach acc collapses 0-56% vs 91-99% binned).
+- DIAGNOSIS: input binarization refuted as cause (torch test: raw-count
+  costs only ~4 pts). Streaming dynamics themselves: no-leak IAF membrane
+  accumulation across continuous stream + within-bin temporal spreading
+  (torch: bin = 1 simultaneous step; stream: events arrive individually,
+  neurons can spike+reset multiple times per bin).
+- KEY POSITIVE: approach<->retreat direction confusion = 0 in streaming.
+  The hard part works on chip; the failure is state management over long
+  streams, not the direction computation.
+- per-run detail: runs/ph_*/specksim_test.json + specksim_clip*.json
+  (per-bin preds + spike counts preserved for re-decode experiments).
+
+### Unified 7-class joint model — NEGATIVE RESULT (track 3)
+
+`runs/uni_*/` — single readout: 0=approach 1=retreat 2..6=touch-surface.
+Verdict: phases yes, surfaces no.
+- phase view (collapse 2-6): works, direction sep. intact (AR xconf 0-6%)
+- surface view (within touch bins): 0-25% (chance 20%) — collapse.
+- mechanism: multi-task interference — phase differences dominate the
+  softmax gradient; touch classes collapse into one attractor.
+- possible fixes (untried): two-head readout, loss reweighting. Caveat:
+  per-bin surface acc may be wrong metric — surface decisions integrate
+  over many bins in deployment (needs logits-saved re-eval).
+- decision: specialized pipeline (phase gate + track-1 surface model)
+  remains the validated deployment architecture.
 
 ## How to read the file structure
 
