@@ -14,7 +14,23 @@ git pull origin ronald
 python -c "import samna; print([d.device_type_name for d in samna.device.get_all_devices()])"
 ```
 
-## 1. ACT 1 — surface classification live (the 86.7% champion)
+## LIVE MODE (real-time sensor — the impressive one)
+
+```bash
+cd phase2_texture_dot_ab
+python live_demo.py --arch tex   --model runs/dot_evT166_s2/best.pt    # surfaces live
+python live_demo.py --arch phase --model runs/ph_dot_base/best.pt      # phases live
+```
+
+Sensor must be wired to the devkit as in the phase-1 live demos. Press
+surfaces by hand; verdict updates every 0.5s. Caveats: continuous non-leaky
+operation accumulates membrane state — if decisions degrade after many
+minutes, Ctrl-C and redeploy for a fresh start. Idle = few output spikes.
+
+If live misbehaves on recording day, fall back to replay mode below —
+deterministic, same chip computation.
+
+## 1. ACT 1 — surface classification REPLAY (the fallback, deterministic)
 
 ```bash
 cd phase2_texture_dot_ab
