@@ -1,147 +1,183 @@
-# Work-in-progress presentation — tactile sensing on Speck2f
-~10 slides, slide content + speaker notes. Transfer into your template.
+# Work-in-progress presentation — neuromorphic tactile sensing
+~12 slides covering both project phases. Slide content + speaker notes.
 
 ---
 
 ## Slide 1 — Title
 
-**Neuromorphic tactile sensing: texture recognition and press-cycle
-dynamics on the Speck2f**
+**Neuromorphic tactile sensing on the Speck2f:
+from proving the pipeline to feeling textures and press dynamics**
 
 Progress update — SynSense × ZHAW collaboration
 
-*Note: one sentence framing — "I'm teaching a neuromorphic chip to feel:
-classify what it's touching and understand the phases of a press, with all
-computation happening on the chip itself."*
+*Note: framing sentence — "This project asks whether a neuromorphic chip
+can be a sense of touch. Phase one proved the pipeline end-to-end on a
+simple problem; phase two scaled it to real texture recognition — and
+it now runs on the physical chip."*
 
 ---
 
 ## Slide 2 — The system
 
 **Hardware**
-- GelSight-style optical tactile sensor — a DVS event camera watches a
-  gel surface deform (with and without marker dots — more on that later)
-- SynSense Speck2f: 9-core neuromorphic processor, spiking CNN deployed
-  entirely on-chip
+- GelSight-style optical tactile sensor: a DVS event camera watches a
+  gel surface deform (two gel variants: with/without fiducial marker dots)
+- SynSense Speck2f: 9-core neuromorphic processor — all inference on-chip
 
-**Why event-based?** The camera only reports change — sparse, fast,
-low-power. Tactile transients (contact, shear, release) are exactly the
-kind of signal event sensors are built for.
+**Why event-based?** The camera reports only change — sparse, fast,
+low-power. Tactile transients (contact, shear, release) are exactly
+what event sensors are built for.
 
-*Note: one image here — sensor photo or event-frame render if you have it.*
-
----
-
-## Slide 3 — The questions
-
-1. Can a spiking CNN on-chip classify **what** it's touching?
-   (5 surface textures: flat / curved / edge / soft / grid)
-2. Can it track **when** — the press cycle live: approach → touch → retreat?
-3. Do the fiducial marker dots **help or hurt**? (they're standard in
-   GelSight systems, but nobody checked what they cost a neural network)
+*Note: sensor photo or event-frame render here.*
 
 ---
 
-## Slide 4 — Methods: data
+## Slide 3 — The two-phase arc
 
-- 211 press-cycle clips, hand-collected: 5 surfaces × 2 gel conditions
-  (dotted vs markerless), balanced to exactly 20 clips/class/condition
-- Spacebar-marked phases in every clip: approach / touch / retreat
-  (I later measured my own reaction time in the labels: +1.4 s at contact,
-  +0.9 s at release — this matters for evaluation honesty)
-- **Count-binning**: events grouped by fixed count, not fixed time —
-  every sample exactly 166 bins regardless of event rate
+**Phase 1 — prove it**: binary curvature (flat vs curved). The question
+wasn't the problem itself — it was whether the *entire pipeline* works:
+train a spiking CNN, fit it on 9 cores, deploy, evaluate honestly.
 
-*Note: the key methodological point — count-binning removes the trivial
-"more events = touching" cue, forcing the network to learn spatial-temporal
-patterns rather than rate detection.*
+**Phase 2 — scale it**: real texture recognition (5 surfaces), temporal
+press-cycle dynamics, marker-dot A/B study, noise robustness, physical
+silicon validation.
 
 ---
 
-## Slide 5 — Methods: the chip constraint as design driver
+## Slide 4 — Phase 1: the chip constraint as design driver
 
-- Spiking CNN, 9 convolutional layers, one per DYNAP-CNN core
-- Kernel memory is the hard wall — the architecture was sized by the
-  chip's memory solver, not by what looked nice on paper
-- Trained with surrogate gradients (sinabs), then discretized to int8
-- Every model verified against the real memory solver before deployment
+- Kernel memory is the hard wall: the first architectures — the ones that
+  "looked nice on paper" — **could not fit the chip at all**
+- Solution: architecture sized by the chip's own memory solver → the
+  9-core "MAX-taper" spiking CNN (182K params, one conv layer per core)
+- Trained with surrogate gradients (sinabs), int8 discretization,
+  count-binning (fixed-event-count frames → uniform input regardless
+  of event rate)
 
-**The evaluation doctrine**: offline "binned" accuracy is a diagnostic
-only. The deployment metric is event-level accuracy in full chip
-emulation (specksim) — and ultimately, physical silicon.
-
----
-
-## Slide 6 — Result 1: surface classification works on-chip
-
-**86.7% event-level accuracy, 5 classes** (chance = 20%), evaluated in
-full chip emulation on held-out test clips.
-
-The surprise: dotted and markerless gels are **exactly tied** at baseline.
-The binned analysis had suggested markerless was superior — that turned
-out to be a pipeline artifact. *On the chip dynamics, dots cost nothing.*
-
-**But under noise they diverge**: with spatial jitter during training,
-the dotted model keeps 86.7% — the markerless model collapses to 60%.
-Interpretation: the dots give crisp high-contrast features that are robust;
-the markerless network depends on fragile spatial precision.
+*Note: this is a methods slide but it's really a mindset slide — in
+neuromorphic work the hardware constraints come first, not last.*
 
 ---
 
-## Slide 7 — Result 2: the network reads temporal direction
+## Slide 5 — Phase 1: the key scientific finding
 
-Phase recognition (per-bin, streaming): **82.2%** best model.
+**The network is a sequence classifier, not a frame classifier.**
+Class information lives in the contact *dynamics* — the temporal
+evolution of the press — not in any instantaneous snapshot.
 
-The hard scientific question: approach and retreat are physically similar
-(both motion, no/less contact) — they differ only in temporal direction.
-**Cross-confusion between them: ~0%.** The stateful spiking network
-exploits temporal structure — expansion vs contraction optic flow —
-not just instantaneous frames.
+Evidence: mean-rate and single-frame readouts plateau; integrating
+decisions over windows of the event stream performs best. A learned
+temporal readout (SSM hybrid) was built to exploit this — and the simple
+windowed vote matched it: the front-end CNN had already internalized
+the temporal structure.
+
+**And the evaluation doctrine was born here**: offline "binned" accuracy
+is a diagnostic only. Deployment truth = event-level accuracy in chip
+emulation — several models that looked good on paper failed this test
+completely.
+
+---
+
+## Slide 6 — Phase 1 outcome + Phase 2 setup
+
+**Phase 1 champion**: count-binned evT166 model — 70–77% event-level
+on held-out clips, deployed and demonstrated live on the devkit.
+Pipeline proven end-to-end.
+
+**Phase 2 scales the difficulty**:
+- 5 surface textures (flat / curved / edge / soft / grid) instead of 2 classes
+- 2 gel conditions (dotted vs markerless) — the marker A/B question
+- press-cycle phase labels in every clip (approach / touch / retreat)
+- 211 balanced clips: exactly 20 per class per condition
+
+*Note: the marker question is practical, not academic — GelSight systems
+universally use printed dots, but nobody had checked what they cost or
+buy a neural network.*
+
+---
+
+## Slide 7 — Phase 2 result: texture recognition works on-chip
+
+**86.7% event-level accuracy, 5 classes** (chance = 20%), full chip
+emulation, held-out test clips.
+
+The surprise: **dotted and markerless gels tie exactly at baseline** —
+the apparent markerless advantage in offline analysis was a pipeline
+artifact. On chip dynamics, dots cost nothing.
+
+Under noise they diverge: spatial jitter training leaves the dotted model
+at 86.7% while the markerless model collapses to 60%. The dots provide
+crisp high-contrast shear features that are inherently robust; the
+markerless network depends on fragile spatial precision.
+
+---
+
+## Slide 8 — Phase 2 result: the network reads temporal direction
+
+Phase recognition, streaming: **82.2%** best model.
+
+The hard question: approach and retreat are physically similar — both
+motion without full contact — differing only in temporal direction.
+**Cross-confusion ≈ 0%.** The stateful network genuinely reads expansion
+vs contraction optic flow, not just instantaneous density.
 
 Honest complications: retreat is intrinsically fuzzy (peel-off is gradual,
 unlike touchdown), and continuous streaming exposes state accumulation
-in non-leaky neurons — active engineering work, more in a moment.
+in non-leaky neurons — the active engineering frontier.
 
 ---
 
-## Slide 8 — Result 3: it runs on real silicon
+## Slide 9 — Phase 2 result: physical silicon validation
 
-**5/5 held-out surfaces correct on the physical Speck2f** — replay
-injection of recorded clips, first end-to-end validation.
+**5/5 held-out surfaces correct on the real Speck2f.**
 
-What the hardware taught us that simulation didn't:
+What hardware taught us that simulation didn't:
 - Events injected too fast **die in the input path** — paced delivery
-  matters (60 vs 1300 output spikes on identical input!)
-- Continuous non-leaky operation has a noise floor (~500 spikes/0.3 s) —
-  naive output thresholds are useless; decode needs a state machine
+  matters (60 vs 1300 output spikes on identical input)
+- Continuous operation noise floor (~500 spikes/0.3 s) — naive output
+  thresholds useless; real deployment needs a state-machine decoder
+  (idle → motion → contact → retreat — implemented and working)
 - Demo-room lighting shifts event rates to ~55% of training rates —
-  and the models still work (the noise-robustness result, in practice)
+  models still work: noise robustness paying off in practice
 
 ---
 
-## Slide 9 — Negative results (the honest slide)
+## Slide 10 — Negative results (the honest slide)
 
-- **The all-in-one model fails at surfaces**: one network trained to do
-  both phases and textures learns phases fine but surfaces collapse —
-  the easy task starves the hard one of training signal
-  (multi-task interference). 47-60% vs 87% for the specialist.
-- **Retreat is physically ambiguous**: peel-off is gradual, so "retreat"
-  is intrinsically fuzzy near the boundary — the model isn't wrong,
-  the label is.
-- n=15 test clips per condition — enough for direction, not for
-  hair-splitting. Claims are calibrated accordingly.
+- **The all-in-one model fails at surfaces**: one network trained for
+  both tasks learns phases fine but surfaces collapse — easy task starves
+  the hard one (multi-task interference): 47-60% vs 87% specialist
+- **Retreat is physically ambiguous**: gradual peel-off means the label
+  itself is fuzzy near the boundary
+- Phase-1 dead ends count too: augmentation families that hurt,
+  time-binned models that can't transfer to hardware at all
+- n=15 test clips/condition — directionally solid, statistically modest;
+  claims calibrated accordingly
 
 ---
 
-## Slide 10 — Where this goes next
+## Slide 11 — Engineering rigor (worth one slide)
 
-- **Now**: testing a simpler deployment design — the surface classifier
-  with a 6th "idle" output class, one network doing both jobs cleanly
-- **This week**: full demo video — live press cycles through the chip
-- **Phase 3**: force/pressure estimation — the next sensing modality
-- Longer term: leave-one-session-out validation, live closed-loop demos
+- Three silent training-pipeline bugs found and fixed (non-stratified
+  splits, eval-time sample dropping, batch-shape traps) — all pre-fix
+  results purged; every number reported descends from verified pipelines
+- Balanced data, identical stratified splits across conditions → paired
+  statistical comparisons (McNemar), not just leaderboard numbers
+- Every run self-contained: exact code, config, split, and predictions
+  archived with the weights
+- Measured my own labeling noise (keypress reaction time +1.4 s at
+  contact) and corrected the evaluation for it
 
-**One-line summary**: a neuromorphic chip can already feel what it's
-touching — 87% on five textures, all computation on-chip — and the
-marker dots everyone uses turn out to be free.
+---
+
+## Slide 12 — Next steps + summary
+
+**Now**: testing the 6-class deployment design (surface classes + "idle"
+output — one clean network for the whole job); demo video this week.
+**Next**: phase 3 — force/pressure estimation.
+
+**Summary in one line**: a neuromorphic chip can feel — binary curvature
+in phase 1, then five textures at 87% with press-cycle awareness, all
+computation on-chip, validated on real silicon — and the marker dots
+everyone uses turn out to be free.
 
