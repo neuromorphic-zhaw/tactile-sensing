@@ -4,140 +4,215 @@
 
 ---
 
-## 1. The Hardware System
+# PART A — TECHNICAL FOUNDATIONS (for understanding & Q&A defense)
 
-**Sensor**: Optical tactile sensor (GelSight-principle) — a deformable gel membrane whose surface deformation is imaged by an event camera (DVS). Instead of frames, the sensor emits sparse asynchronous events: pixel, timestamp, polarity (ON/OFF). Two gel variants were tested in a controlled A/B design:
+## A1. Spiking Neural Networks — what they are and why
 
-- **Dot gel** — embedded high-contrast fiducial marker dots (the standard GelSight practice)
-- **Nodot gel** — markerless; the sensor sees only the gel's own surface deformation
+A conventional neural network (ANN) computes with continuous numbers: every neuron outputs a value every timestep, whether or not anything changed. A **spiking neural network (SNN)** computes with discrete events — **spikes**. A neuron is silent until its internal state crosses a threshold, emits exactly one spike, and resets. Information lives in *timing and count of spikes*, not in continuous activation values.
 
-**Processor**: SynSense Speck2f devkit — a 9-core neuromorphic processor. Spiking CNN inference runs entirely on-chip; the host computer only reads out spikes and displays verdicts. The chip's cores have hard SRAM constraints that dictate maximum layer sizes — the network architecture is literally designed by the chip's memory geometry.
+Why this matters:
+- **Event-driven computation**: no input change → no spikes → no compute. Matches the DVS sensor philosophy exactly. Power scales with activity, not with clock cycles.
+- **Temporal native**: neurons carry state over time, so temporal processing is intrinsic rather than bolted on.
+- **Hardware efficiency**: spikes are binary — multiplication-heavy floating-point arithmetic is replaced by integer accumulation. This is why neuromorphic chips like Speck2f can run inference in milliwatts.
 
-**Why events for touch**: contact, shear, and release are inherently transient phenomena. Event sensing reports only change — sparse, low-latency, high-temporal-resolution — a natural match for both the physics of touch and the neuromorphic processor.
+The cost: spikes are non-differentiable, which makes training hard (see A3).
+
+## A2. The IAF neuron — the neuron model on Speck2f
+
+**IAF = Integrate-And-Fire.** Each neuron:
+1. **Integrates**: incoming spikes add to (or subtract from) a membrane potential — an integer accumulator, the neuron's "memory"
+2. **Fires**: when the membrane crosses a threshold, the neuron emits a spike
+3. **Resets**: after firing, the membrane resets (subtract-reset on Speck)
+
+**Critical Speck fact: the neurons are NON-LEAKY.** A biological-ish neuron leaks — its membrane decays toward rest over time, forgetting old input. Speck's IAF neurons do not decay: membrane state persists indefinitely until a spike resets it. Consequences:
+- **Free temporal context**: the network integrates evidence across arbitrarily long input without any recurrent weights — this is why windowed voting matched the SSM hybrid in phase 1
+- **State drift hazard**: over long continuous streams, leftover membrane state from earlier input contaminates new decisions — one of the measured deployment difficulties
+- **Nothing ever forgets** unless it spikes — silence doesn't reset context
+
+## A3. Training: BPTT + surrogate gradients
+
+**Why normal training fails:** backpropagation needs to know "if I nudge this weight slightly, does the error rise or fall?" For a spiking neuron the answer is useless — output is a step function: a tiny nudge changes nothing (gradient exactly 0), except precisely at threshold where the tiniest nudge flips everything (gradient infinite). Zero almost everywhere, infinite at a point: no learning signal reaches the weights. 182K parameters, all dead.
+
+**BPTT — backpropagation through time:** because the network is stateful, time is part of the computation. Training unrolls the network across the input's time steps into one long computational graph — the same weights applied at every step — and backpropagates error backward through the whole unrolled sequence. This lets the network learn temporal credit assignment: which early events mattered for the final decision. Standard practice for sequence models, applied here to spikes.
+
+**The surrogate gradient trick:** the cheat that makes it all work —
+- **Forward pass: true spikes.** The network computes exactly what the chip will compute — hard step function, real discrete events. No approximation.
+- **Backward pass: pretend the step is smooth.** When computing weight updates, substitute the derivative of a smooth curve (sigmoid/triangle-shaped) for the step function's unusable derivative. The gradient is technically "wrong" — it's the gradient of a different function — but it points in approximately the right direction, and that suffices.
+
+Key fact for Q&A: **the surrogate exists only in training's backward pass.** The forward computation — everything the deployed chip executes — is true spiking in training and deployment alike. So there is no train/deploy mismatch from the surrogate itself. This is the standard method, used by sinabs/snnTorch/Norse — not a bespoke hack.
+
+Analogy: adjusting a catapult in fog. You can't measure the exact trajectory function, but you know roughly how launch angle affects distance — that rough smooth knowledge tells you which direction to adjust. Wrong in detail, right in direction, converges anyway.
+
+## A4. The Speck2f chip — hardware facts
+
+- **9 convolutional spiking cores.** All inference runs on-chip; the host only injects events and counts output spikes.
+- **Per-core SRAM limits** dictate maximum weights+state per layer. This is a hard wall: standard CNN topologies from papers do not fit. Our architecture was sized by running a greedy sweep with the real chip mapper (`ChipFactory.map_layers_to_cores`) — the MAX-taper (16,64,32,32,32,64,64,64 channels) = 182,290 params is the largest network that fits. Hardware-aware architecture design, not after-the-fact compression.
+- **int8 weights.** No floating point exists on the chip. `discretize=True` at deployment quantizes the trained weights.
+- **Direct DVS input**: the chip is designed to couple to an event camera — events stream into a dedicated input layer. In our system the PC mediates (sensor → host processing → injection), but the input path is event-native.
+- **Input path has finite bandwidth** — the pacing discovery: events written too fast are dropped before reaching neurons. Same clip: ~60 output spikes blasted vs ~1300 paced. This is a physical property, absent in emulation.
+- **Continuous noise floor**: silicon neurons fire spontaneously — ~500 output spikes per 0.3 s at idle. Emulation has no noise floor. Any real deployment must decode around this.
+- **Output spikes carry a class-channel tag** (`feature` attribute) — readout = count spikes per class channel over a window.
+
+**Software stack:**
+- **samna** — SynSense's SDK: device connection, configuration, event IO buffers, graph API (source → layers → sink)
+- **sinabs** — training/deployment library: `DynapcnnNetwork` converts a torch SNN into a deployable object; `hw.to(device=...)` programs the silicon
+- **specksim** — SynSense's hardware-faithful emulator: same samna graph API, software execution. Reproduces int8 arithmetic, spiking dynamics, core mapping. Does NOT reproduce input-path bandwidth limits, noise floor, or analog quirks.
+
+## A5. DVS event sensing — the input modality
+
+An event camera (DVS) has no frames. Each pixel independently watches its own brightness and fires an **event** the moment brightness changes beyond a threshold:
+```
+event = (x, y, t, p)   pixel column, row, timestamp (μs), polarity (ON=brighter / OFF=darker)
+```
+- **Sparse**: static scenes produce nothing. Output bandwidth tracks scene change, not scene complexity
+- **High temporal resolution**: microsecond timestamps, no frame rate
+- **Why perfect for touch**: contact, shear, release are transient phenomena — exactly what the sensor reports. Our tactile sensor is GelSight-principle: a gel membrane deforms on contact, the DVS watches the deformation. Two gel variants: dotted (fiducial markers, standard practice) and markerless (nodot)
+
+## A6. Input encoding — count-binning vs time-binning
+
+Spike-based networks consume events, but training needs tensors. Events are grouped into temporal frames:
+- **Time-binning**: fixed wall-clock windows (e.g. 10 ms per frame) — FAILED for deployment transfer. Event rates vary with conditions; fixed time windows capture variable amounts of signal. Dead end, measured.
+- **Count-binning**: fixed number of events per frame — each bin carries a fixed quantum of information regardless of rate. This is what survived sim→hardware transfer. "evT166" = 166 count-bins per clip; stride 2 (forward step of 2 bins per network step) → 83 effective steps. This is a practical lesson worth stating: bin by information, not by clock.
+
+## A7. The full pipeline — one picture
+
+```
+TRAIN      torch, GPU: BPTT + surrogate gradients, float32, count-binned input
+QUANTIZE   int8 weights (discretize) — the only precision the chip has
+MAP        layers → 9 cores via the real chip mapper (memory-verified)
+EMULATE    specksim: hardware-faithful software execution — same samna graph API,
+           same injection mechanics as silicon. Evaluation doctrine: report
+           accuracy HERE, not in torch (the inversion proved torch misleads)
+SILICON    physical devkit over USB. Same events, same injection — but input
+           pacing is a correctness requirement, noise floor exists, and
+           continuous-operation behavior diverges. The sim→silicon gap is
+           measured, not assumed.
+```
+
+**Emulation vs silicon is a controlled experiment**: identical input, identical network, backend is the only variable. Agreements validate the model; disagreements measure the hardware gap — both are results.
+
+## A8. Readout & decoding — how spikes become verdicts
+
+- **Basic readout**: count output spikes per class channel over a window; argmax wins. Host-side bookkeeping — all neural computation happened on-chip.
+- **Host-side gain calibration**: per-class multipliers [1, 0.8, 1.2, 1, 1.3] on counts — standard analog-readout calibration practice, compensating systematic per-channel firing-rate imbalance.
+- **Constraint decoding (the phase demo)**: a finite-state machine over classifier evidence. Once contact is confirmed, approach is logically impossible — so approach-like bursts during contact are correctly interpreted as withdrawal. Standard practice in speech/gesture recognition, applied to neuromorphic readout. This is how live retreat works despite the retreat readout being weak/dead on silicon — the SYSTEM is correct, and the deck must attribute it to the system, not the classifier.
 
 ---
+
+# PART B — THE PROJECT RESULTS (verified numbers)
+
+## 1. The Hardware System
+
+**Sensor**: Optical tactile sensor (GelSight-principle) — deformable gel membrane imaged by a DVS event camera. Two variants in controlled A/B: **dot gel** (fiducial markers) vs **nodot gel** (markerless).
+
+**Processor**: SynSense Speck2f devkit — 9-core neuromorphic, 100% on-chip inference.
+
+**Why events for touch**: contact/shear/release are transient; events report only change — sparse, low-latency — matching both the physics of touch and the neuromorphic processor.
 
 ## 2. The Model Architecture (shared by both phases)
 
 **9-core MAX-taper spiking CNN — 182,290 parameters.**
+- Channels (16,64,32,32,32,64,64,64) — largest fitting config, found by greedy sweep with the real chip mapper
+- IAF stateful non-leaky neurons — free temporal context
+- evT166 count-binned input, stride 2 → 83 steps
+- BPTT + surrogate gradients; int8 at deployment
+- Readout: spike counts per class, host argmax
 
-- Layer channel counts `(16, 64, 32, 32, 32, 64, 64, 64)` — found by greedy channel-growth sweep using the real chip mapper (`ChipFactory.map_layers_to_cores`), i.e. the largest network that fits the 9 cores' SRAM. The memory wall is real: standard CNN topologies from papers do not fit.
-- **Neuron model**: IAF (integrate-and-fire), stateful — membrane potentials persist across input, giving temporal context "for free" with no recurrent weights.
-- **Input encoding**: events are count-binned into temporal frames (166 bins per clip in the champion configuration, forward stride 2 → 83 effective steps) — the "evT166" family.
-- **Training**: backpropagation-through-time with surrogate gradients; weights discretized to int8 for deployment (`discretize=True`).
-- **Readout**: spike-count per class over the evaluation window; host-side argmax.
+**Key architecture finding (phase 1)**: the signal lives in temporal evolution of contact, not static frames. Windowed voting matched/beat a learned SNN+SSM hybrid — the network internalizes dynamics itself. Sequence classifier, not frame classifier.
 
-**Key architecture finding (phase 1)**: the discriminative signal lives in the temporal evolution of contact, not static snapshots. Simple windowed voting matched or beat a learned SNN+SSM temporal hybrid — the network internalizes the dynamics itself. This is why the architecture is a *sequence* classifier, not a frame classifier.
+## 3. Phase 1 — Foundation
 
----
-
-## 3. Phase 1 — Foundation: Prove the Pipeline End-to-End
-
-**Task**: binary curvature classification — flat vs curved surface — from contact event streams.
-
-**What was established**:
+**Task**: binary curvature (flat vs curved).
 
 | Result | Value | Context |
 |---|---|---|
-| Champion model | `evT166_s2_ft` | count-binned, stride 2, fine-tuned |
-| Devkit (chip-emulation) event accuracy | **76.67% val / 70.00% test** | evaluated *through the chip-emulation pipeline*, not offline torch metrics |
-| Evaluation doctrine | chip-emulation event accuracy replaces offline metrics | offline accuracy proved misleading — what matters is what the chip computes |
+| Champion | `evT166_s2_ft` | count-binned, stride 2, fine-tuned |
+| Devkit accuracy | **76.67% val / 70.00% test** | chip-emulation event-level |
+| Doctrine | chip-emulation evaluation replaces offline metrics | established here, governs everything after |
 
-**Engineering outcomes beyond the number**:
-- The full train→deploy pipeline: training in torch, deployment through sinabs/DynapcnnNetwork, chip-emulation validation harness
-- Live demo architecture that survives the WSL display environment: samnagui native Qt binary for DVS+power plots + text-only tkinter prediction window + background drain thread (matplotlib/JIT visualizers die silently in this environment)
-- Live binary classification demonstrated on the physical devkit (approach-and-press curvature verdicts in real time)
+Engineering outcomes: full train→deploy→validate pipeline; live demo architecture (samnagui + tkinter) that survives the display environment; live binary classification on the physical chip. Honest caveat: live accuracy ~55–65% in uncontrolled conditions.
 
-**Honest caveat for slides**: phase-1 live accuracy was ~55–65% in uncontrolled conditions — the sim→silicon gap existed there too and was carried as a known workstream into phase 2.
+## 4. Phase 2 — Scaling
 
----
+### 4.1 Data
+- **211 clips** (110 dot / 101 nodot), 5 surfaces, balanced 20/class
+- Every clip phase-annotated: approach/touch/retreat (spacebar protocol, precise 10.00 s contact windows, on-chip DVS filter matching deployment)
+- **Paired stratified splits** 14/3/3 seed 42 — dot/nodot identical structure; differences attribute to gel, not split. Paired McNemar throughout
+- Three silent bugs purged (unstratified splits, sample drops, batch traps); all contaminated runs discarded. Self-contained run dirs
 
-## 4. Phase 2 — Scaling: Textures, Dynamics, Silicon
+### 4.2 Track 1 — Texture
+- **86.7% event-level, BOTH gels, chip emulation** — vs 20% chance
+- THE INVERSION: offline torch says nodot 93.3 beats dot 80.0; chip emulation says tie 86.7/86.7. The convenient metric reverses the conclusion — proof of the doctrine
+- Noise: dot robust (shift8/drop30 identical to baseline), nodot fragile; additive noise hurts both. Overfitting hypothesis refuted — harder regularization changes nothing
+- edge intrinsically hard (2/3 everywhere, confused with grid)
 
-### 4.1 Data — the controlled A/B design
+### 4.3 Track 2 — Phase
+- PhaseNet: same backbone, per-timestep 3-way logits
+- Binned: dot 82.2 / nodot 69.8; LOSO 74.5/68.5. Gap entirely in touch/retreat
+- **Direction separation ≈ perfect**: approach↔retreat confusion ~0, binned AND streaming
+- Streaming best 70.2% (dot base); failure = state management over long streams, NOT direction computation
+- retreat hardest: gradual peel-off + keypress bias (+1.4 s latency quantified and corrected)
 
-- **211 press-cycle clips**: 110 dot + 101 nodot, balanced 20/class
-- **5 surface classes**: flat, curved, edge, soft, grid
-- Every clip annotated with press-cycle phases: **approach / touch / retreat** (spacebar-driven collection protocol, `record_touch.py`; precise 10.00 s contact windows; on-chip DVS filter enabled, matching deployment)
-- **Paired stratified splits** (14/3/3 train/val/test per class, seed 42) — dot and nodot models see identical split structure, so differences attribute to the gel, not the split. Paired McNemar testing throughout
-- Pipeline hygiene: three silent bugs (unstratified splits, sample drops, batch traps) were found and purged; all prior runs discarded. Every run directory is self-contained: weights, exact code, splits, predictions, logs, scheduler metadata
+### 4.4 Track 3 — Unified: negative result
+- One 7-class net: phases work, surfaces collapse per-bin (0–25%, chance 20)
+- Integration revision: surface recovers to 47% dot / 60% nodot over touch windows — suppressed not absent; still far below 86.7%
+- Mechanism: multi-task interference — loud easy phase gradients dominate; quiet subtle texture gradients starved; shared 182K capacity evicted by the loud task; input features are context-dependent (texture meaningless in approach, direction noise in touch) requiring internal gating the simple net can't learn
+- Fix directions for the retry: two-head readout, loss reweighting
+- Decision: phase gate + specialized surface model is the validated architecture
 
-### 4.2 Track 1 — Texture classification
+### 4.5 Silicon validation
+- **5/5 held-out surfaces correct on physical silicon**, decisive margins (flat 1277v806, curved 1401v937, edge 1005v473, soft 1289v695, grid 1274v792), mild uniform calibration [1,0.8,1.2,1,1.3]. Framing: validated contact recordings INJECTED through the chip — real silicon computation
+- **Paced injection**: fast injection drops events in the input path — 60 vs 1300 spikes same clip. Software emulators are rate-independent; this is a physical finding
+- **Live phase machine**: full idle→APPROACH→TOUCH→RETREAT cycle in real time on silicon — constraint decoding over ratio-structured evidence (contact = touch-dominant 2–5×; withdrawal = approach-dominant 5–10×; measured on 1.8M-spike ground-truth capture)
+- **Retreat readout dead on silicon** even for pure retreat input (41 vs 352) — the system works; the classifier doesn't. Attribute correctly
+- Environment shift quantified: transients in-distribution, sustained touch 55–70% of training rates in the demo room
+- **Frontier, measured**: live continuous surface classification unsolved — motion/onset/macro-deformation events swamp texture channels ~100:1 in continuous streams. Train/deployment distribution mismatch: training input was 100% curated contact. Fix: continuous-stream training data (gate-6 idle class is the first step), event-selective decoding
 
-**Result (chip emulation): 86.7% event-level accuracy — for BOTH gel conditions — vs 20% chance.**
-
-The dot-vs-nodot inversion story:
-- Binned/diagnostic metrics favored nodot (93.3 vs 80.0 test)
-- Deployment-level event accuracy: **equal** (86.7% both)
-- **Noise robustness is where they separate**: dot is noise-robust (shift8/drop30 identical to baseline), nodot is noise-fragile. The fiducial markers everyone uses for tracking turn out to be free robustness regularization
-- Overfitting hypothesis for the dot gap was tested and **refuted**: harder regularization (drop30, shift8) produces literally identical outcomes; additive hot-pixel noise hurts both gels
-- **edge is intrinsically hard** (2/3 everywhere, both gels, all variants — confused with grid; physically ambiguous at this indentation depth)
-
-### 4.3 Track 2 — Press-cycle phase detection
-
-**Model**: `PhaseNet` — same 9-core backbone, 3-way readout with per-timestep logits (every count-bin classified independently; stateful IAF membranes supply temporal context).
-
-**Results (binned, per-timestep accuracy)**:
-
-| | dot | nodot |
-|---|---|---|
-| base (all surfaces) | **82.2%** | 69.8% |
-| LOSO mean (leave-one-surface-out) | **74.5%** | 68.5% |
-
-- dot wins base (+12.4) and LOSO (+6.0); the entire gap is in touch/retreat — approach is equal across gels
-- **Direction separation is near-perfect**: approach↔retreat cross-confusion ≈ 0 in both binned and streaming evaluations. The networks read temporal motion direction — expansion flow vs contraction flow — not density cues
-- retreat is the hardest phase everywhere: gradual peel-off physics blurs the transition, plus keypress annotation bias (+1.4 s label latency was quantified and corrected)
-
-**Streaming deployment-level evaluation** (continuous per-bin decode in chip emulation): best 70.2% (dot base). Diagnosis of the gap: non-leaky IAF membrane accumulation over continuous streams + within-bin temporal spreading — a *state management* problem, **not** a direction-computation problem. Direction confusion stays at zero even in streaming.
-
-### 4.4 Track 3 — Unified single-model — honest negative result
-
-A single 7-class network (approach/retreat + 5 touch-surfaces):
-- Phase detection works; surface discrimination collapses to near-chance per-bin (multi-task interference: phase gradients dominate the softmax)
-- **Revised by integration analysis**: integrating softmax evidence over the touch phase, surface accuracy recovers to 47% (dot) / 60% (nodot) — suppressed, not absent — but still 20–40 points below the specialized champion
-- Inverted cue usage: nodot *beats* dot at unified surface discrimination (opposite of track 1); edge easiest here, hardest in track 1
-- **Decision**: deployment architecture = phase gate + specialized surface model. This is a validated architectural finding, not a failure
-
-### 4.5 Physical silicon validation — the demo-day results
-
-**Surface classification on physical Speck2f: all 5 held-out surfaces classified correctly** (flat, curved, edge, soft, grid — the held-out test clips, decisive margins: flat 1277v806, curved 1401v937, edge 1005v473, soft 1289v695, grid 1274v792) — with one uniform host-side readout calibration vector `[1, 0.8, 1.2, 1, 1.3]` (standard analog-readout practice).
-
-**Critical hardware finding — paced injection**: events injected into the chip too fast die in the input path. The same clip produces ~60 output spikes with fast injection vs ~1300 with paced delivery. What initially looked like a silicon ceiling (sparse output, dead classes) was substantially an *injection artifact*. Soft — hopeless under fast injection — classifies decisively with faithful delivery.
-
-**Live phase detection on silicon**: the full contact-state machine runs in real time on the physical chip — `idle → APPROACH → TOUCH → RETREAT → idle` tracking a live press cycle:
-- The classifier evidence is ratio-structured: contact = touch-dominant output 2–5×; withdrawal = approach-dominant 5–10× (measured on a 1.8M-spike live ground-truth capture)
-- **Retreat readout is dead on silicon even for pure retreat input** (41 vs 352 approach spikes in isolated injection) — intrinsic, measured, not fixable by decoding thresholds
-- The working system uses **constraint decoding**: a finite-state automaton over the noisy classifier evidence — once contact is confirmed, approach is logically impossible, so withdrawal bursts are correctly interpreted as retreat. Standard practice in speech/gesture recognition, applied here to neuromorphic readout
-- DVS-rate-driven episode detection handles the continuous noise floor (~500 output spikes per 0.3 s at idle)
-
-**Environment shift quantified**: press-cycle clips re-recorded in the demo room show transient phases (approach/retreat) inside the training distribution; sustained-touch micro-dynamics run at ~55–70% of training rates (lighting-dependent). Transient classification is environment-robust; sustained-contact regimes are not.
-
-**Remaining honest frontier (measured, not speculative)**:
-- Live continuous surface classification: in continuous input streams, motion/onset/macro-deformation events excite the flat/curved shape pathways ~100× more than texture pathways — texture evidence exists in curated contact windows (hence replay success) but is swamped in continuous operation. Fix direction: event-selective decoding or training on continuous streams
-- Classifier-level retreat-direction discrimination in continuous silicon operation
-
----
-
-## 5. The Numbers Table (quick copy source)
+## 5. The Numbers Table
 
 | Claim | Value | Emulation or silicon? |
 |---|---|---|
 | Parameters | 182,290 | — |
 | Cores | 9 (all inference on-chip) | — |
-| Phase-1 champion accuracy | 76.67 val / 70.00 test | chip emulation |
+| Phase-1 champion | 76.67 val / 70.00 test | chip emulation |
 | Texture event accuracy | 86.7% (both gels) vs 20% chance | chip emulation |
 | Phase detection | dot 82.2 / nodot 69.8 binned; LOSO 74.5/68.5 | chip emulation |
 | Streaming phase | 70.2% best | chip emulation |
-| Approach↔retreat confusion | ≈0% | chip emulation AND streaming |
-| Surfaces on physical chip | 5/5 correct, decisive margins | **silicon** |
-| Unified joint model | 47–60% (suppressed not absent) | chip emulation |
+| Approach↔retreat confusion | ≈0% | emulation AND streaming |
+| Surfaces on physical chip | 5/5 correct, decisive | **silicon** |
+| Unified joint model | 47–60% | chip emulation |
 | Noise robustness | dot robust / nodot fragile | chip emulation |
-| Injection fidelity | 1300 vs 60 spikes (paced vs fast) | **silicon** |
-| Live phase machine | full 4-state cycle in real time | **silicon** |
-| Environment shift | transients in-distribution, touch ~55–70% | **silicon** |
-| Dataset | 211 clips (110 dot / 101 nodot), 5 surfaces, paired splits | — |
-| Test set size | n=15 per condition (paired McNemar) | — |
+| Injection fidelity | 1300 vs 60 spikes | **silicon** |
+| Live phase machine | full 4-state cycle real-time | **silicon** |
+| Environment shift | touch ~55–70% of training rates | **silicon** |
+| Dataset | 211 clips, 5 surfaces, paired splits | — |
+| Test set | n=15 per condition, McNemar | — |
 
 ## 6. Narrative arc in one paragraph
 
 We proved a spiking tactile pipeline end-to-end on binary curvature (phase 1), then scaled to 5-class texture and press-cycle dynamics with a rigorously controlled marker/markerless A/B design (phase 2). Chip emulation says the networks learn both tasks well — 86.7% texture, direction-perfect phase reading — and a controlled inversion shows fiducial dots are free noise-robustness, not a crutch. On physical silicon we verified all five surfaces and a live real-time contact-state machine; along the way we measured exactly where chip emulation and silicon diverge — injection fidelity, input composition in continuous operation, and context-dependent retreat — which is the honest frontier and the next workstream. A neuromorphic chip can feel; the engineering question is no longer whether, but how continuously.
+
+---
+
+# PART C — ANTICIPATED Q&A (short answers)
+
+**"Why surrogate gradients — isn't that approximate?"**
+Only the backward pass is approximate; the forward pass — everything the chip runs — is truly spiking. It's the standard training method for SNNs.
+
+**"Is 86.7% on the chip?"**
+Full chip emulation — hardware-faithful: int8, spikes, core mapping. Silicon validation is the separate 5/5 result. We keep them distinct deliberately.
+
+**"Can I walk up and press any surface live right now?"**
+Not yet — continuous-input composition swamps texture channels ~100:1. Live phase tracking works now; continuous surface classification is the measured frontier and the active workstream — the gate-6 idle class is the first step.
+
+**"Why does joint training fail?"**
+Multi-task interference: phase gradients are loud and easy, texture gradients quiet and subtle; shared capacity gets evicted by the loud task. Evidence: surface information is suppressed not absent (recovers to 47–60% under integration).
+
+**"Why count-binning?"**
+Fixed information per bin regardless of event rate. Time-binning failed hardware transfer — measured dead end.
+
+**"How do you know the chip really computes?"**
+Rate-dependent input path (60 vs 1300 spikes — impossible in software), noise floor, device physics, and the system produces quantified negative results — it's not a yes-machine. Only torch forward in the pipeline runs once at startup on zeros (sinabs init requirement).
+
+**"Why does retreat work in the demo if the readout is dead?"**
+Constraint decoding: once contact is confirmed, approach is impossible, so withdrawal bursts are correctly interpreted as retreat. System-level solution, honestly attributed.
