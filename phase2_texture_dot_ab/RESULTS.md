@@ -68,11 +68,18 @@ Verdict: phases yes, surfaces no.
 - surface view (within touch bins): 0-25% (chance 20%) — collapse.
 - mechanism: multi-task interference — phase differences dominate the
   softmax gradient; touch classes collapse into one attractor.
-- possible fixes (untried): two-head readout, loss reweighting. Caveat:
-  per-bin surface acc may be wrong metric — surface decisions integrate
-  over many bins in deployment (needs logits-saved re-eval).
+- possible fixes (untried): two-head readout, loss reweighting.
+- REVISED by integration analysis (2026-12-06): per-bin was the wrong
+  metric. Integrating softmax evidence over the touch phase per clip:
+  surface accuracy recovers to 47% (dot) / 60% (nodot) — vs 7/26% per-bin.
+  The surface information is present but suppressed, not absent. Still
+  20-40 pts below the specialized track-1 champion (86.7%), and inverted:
+  nodot BEATS dot at unified surface discrimination (60 vs 47), opposite
+  of the specialized comparison. edge easiest here (5/6), hardest in
+  track-1 — different cue usage.
 - decision: specialized pipeline (phase gate + track-1 surface model)
-  remains the validated deployment architecture.
+  remains the validated deployment architecture — unified is half-strength
+  on surfaces even after fair integration.
 
 ## How to read the file structure
 
