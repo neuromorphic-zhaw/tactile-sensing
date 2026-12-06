@@ -91,13 +91,26 @@ def main():
     ap.add_argument("--model", required=True)
     ap.add_argument("--clip", required=True, help="raw .h5 clip")
     ap.add_argument("--device", default="speck2fdevkit:0")
-    ap.add_argument("--speed", type=float, default=1.0, help="time compression (2 = twice as fast)")
+    ap.add_argument("--speed", type=float, default=0.5, help="time compression (2 = twice as fast)")
+    ap.add_argument("--gains", default="1,1,1,1,1",
+                    help="per-class host-side readout calibration, comma-separated "
+                         "(tex order: flat,curved,edge,soft,grid)")
     ap.add_argument("--no_viz", action="store_true")
+    ap.add_argument("--autoexit", action="store_true",
+                    help="don't hold the final window — exit right after the verdict")
+    ap.add_argument("--pace", type=float, default=0.05,
+                    help="extra per-slice pacing s — CRITICAL: fast injection drops events "
+                         "in the input path, starving the chip (measured: ~60 vs ~1300 "
+                         "output spikes on the same clip). Viz rendering adds this naturally.")
     ap.add_argument("--max_events", type=int, default=200000)
+    ap.add_argument("--slow_clk", type=int, default=0)
     args = ap.parse_args()
 
     names = SURFACES if args.arch == "tex" else PHASES
+    gains = np.array([float(g) for g in args.gains.split(",")], dtype=float)
     model, n_classes = build_model(args.arch, args.model)
+    if len(gains) != n_classes:
+        raise SystemExit(f"--gains needs {n_classes} values, got {len(gains)}")
     print(f"loaded {os.path.basename(args.model)} — {n_classes} classes", flush=True)
 
     if args.arch == "tex":
@@ -116,8 +129,10 @@ def main():
         cfg.dvs_layer.raw_monitor_enable = True
         return cfg
 
-    hw.to(device=args.device, chip_layers_ordering="auto",
-          monitor_layers=["dvs", -1], config_modifier=_no_sensor)
+    kw = dict(monitor_layers=["dvs", -1], config_modifier=_no_sensor)
+    if args.slow_clk:
+        kw["slow_clk_frequency"] = args.slow_clk
+    hw.to(device=args.device, chip_layers_ordering="auto", **kw)
     print(f"deployed — layer->core map: {hw.chip_layers_ordering}", flush=True)
 
     in_buf = hw.samna_input_buffer
@@ -131,48 +146,58 @@ def main():
         e.timestamp = int(t[i] * scale)
         events.append(e)
 
-    # --- visualization state ---
+    # --- visualization state (tkinter — matplotlib windows are unreliable in this WSL env) ---
     viz = None
     if not args.no_viz:
-        import matplotlib
-        import matplotlib.pyplot as plt
-        plt.ion()
-        fig = plt.figure(figsize=(13, 6.5))
-        fig.canvas.manager.set_window_title(f"Speck2f live — {args.arch}")
-        ax_ev = fig.add_subplot(1, 2, 1)
-        ax_ev.set_title("events (last 30ms)")
-        ax_ev.set_xticks([]); ax_ev.set_yticks([])
+        import tkinter as tk
+        root = tk.Tk()
+        root.title(f"Speck2f replay — {args.arch}")
+        ZOOM = 4
         frame = np.zeros((128, 128, 3), dtype=float)
-        im = ax_ev.imshow(frame, interpolation="nearest", vmin=0, vmax=1)
-        ax_tx = fig.add_subplot(1, 2, 2)
-        ax_tx.axis("off")
-        big = ax_tx.text(0.5, 0.72, "—", ha="center", va="center",
-                         fontsize=44, fontweight="bold")
-        sub = ax_tx.text(0.5, 0.5, "", ha="center", va="center", fontsize=15)
-        bars_ax = fig.add_axes([0.58, 0.08, 0.36, 0.30])
-        bars = bars_ax.bar(range(n_classes), np.zeros(n_classes),
-                           color=["#3498db"] * n_classes)
-        bars_ax.set_xticks(range(n_classes))
-        bars_ax.set_xticklabels([n[:5] for n in names], fontsize=9)
-        bars_ax.set_title("output spikes per class")
-        fig.tight_layout()
-        viz = (fig, im, frame, big, sub, bars, plt)
+        ev_lbl = tk.Label(root)
+        ev_lbl.grid(row=0, column=0, rowspan=8, padx=6, pady=6)
+        right = tk.Frame(root)
+        right.grid(row=0, column=1, sticky="n", padx=8)
+        big = tk.Label(right, text="—", font=("Arial", 40, "bold"))
+        big.pack(pady=(16, 0))
+        sub = tk.Label(right, text="", font=("Consolas", 12))
+        sub.pack()
+        bcv = tk.Canvas(right, width=300, height=30 * n_classes + 30, bg="white")
+        bcv.pack(pady=10)
+        tk.Label(right, text="events: red=ON blue=OFF", font=("Consolas", 9), fg="#888888").pack()
+        _imgref = [None]     # keep ref or Tk garbage-collects -> blank panel
+
+        def render(counts, decision, conf):
+            z = np.clip(frame, 0, 1)
+            z = np.repeat(np.repeat(z, ZOOM, axis=0), ZOOM, axis=1)
+            u8 = (z * 255).astype(np.uint8)
+            ppm = b"P6 %d %d 255\n" % (u8.shape[1], u8.shape[0]) + u8.tobytes()
+            img = tk.PhotoImage(data=ppm, format="PPM")
+            _imgref[0] = img
+            ev_lbl.config(image=img)
+            big.config(text=decision)
+            sub.config(text=conf)
+            bcv.delete("all")
+            mx = max(10, int(max(counts)))
+            for i, c in enumerate(counts):
+                y0 = 8 + i * 30
+                w = int(200 * c / mx)
+                bcv.create_rectangle(70, y0, 70 + w, y0 + 20, fill="#3498db", outline="")
+                bcv.create_text(66, y0 + 10, text=names[i][:7], anchor="e", font=("Consolas", 9))
+                bcv.create_text(74 + w, y0 + 10, text=str(int(c)), anchor="w", font=("Consolas", 9))
+            root.update()
+
+        viz = (frame, render, root)
 
     def update_viz(xa, ya, pa, counts, decision, conf):
         if viz is None: return
-        fig, im, frame, big, sub, bars, plt = viz
+        frame, render = viz[0], viz[1]
         frame *= 0.55                              # decay -> ~recent window
         if len(xa):
             on = pa.astype(bool)
             frame[ya[on], xa[on], 0] = 1.0         # ON = red channel
             frame[ya[~on], xa[~on], 2] = 1.0       # OFF = blue channel
-        im.set_data(np.clip(frame, 0, 1))
-        big.set_text(decision)
-        sub.set_text(conf)
-        for b, c in zip(bars, counts):
-            b.set_height(c)
-        bars[0].axes.set_ylim(0, max(10, max(counts) * 1.2))
-        plt.pause(0.001)
+        render(counts, decision, conf)
 
     _ = out_buf.get_events()
     reset_timestamps(hw.device)
@@ -188,7 +213,7 @@ def main():
         in_buf.write(events[s:s + SLICE])
         span = (int(events[min(s + SLICE - 1, n - 1)].timestamp) -
                 int(events[s].timestamp)) * 1e-6
-        time.sleep(max(0.004, span * 0.85))
+        time.sleep(max(0.004, span * 0.85) + (args.pace if viz is None else 0.0))
         outs = out_buf.get_events()
         newc = np.zeros(n_classes, dtype=np.int64)
         for e_ in outs:
@@ -199,32 +224,42 @@ def main():
         trail.append(newc)
         win_counts = np.sum(np.array(trail), axis=0) if args.arch == "phase" else counts
         counts = win_counts if args.arch == "phase" else counts
-        if counts.sum() > 0:
-            order = np.argsort(counts)[::-1]
-            win, second = counts[order[0]], counts[order[1]]
-            conf = 100.0 * (win - second) / max(counts.sum(), 1)
+        eff = counts * gains                       # calibrated readout
+        if eff.sum() > 0:
+            order = np.argsort(eff)[::-1]
+            win, second = eff[order[0]], eff[order[1]]
+            conf = 100.0 * (win - second) / max(eff.sum(), 1)
             decision = names[order[0]]
-            ctxt = f"{conf:.0f}% margin | {int(counts.sum())} spikes"
+            ctxt = f"{conf:.0f}% margin | {int(eff.sum())} spikes"
         else:
             decision, ctxt = "—", "waiting for output spikes"
-        update_viz(x[s:s + SLICE], y[s:s + SLICE], p[s:s + SLICE], counts, decision, ctxt)
+        update_viz(x[s:s + SLICE], y[s:s + SLICE], p[s:s + SLICE], eff, decision, ctxt)
         if s % (SLICE * 25) == 0:
             elapsed = (int(t[min(s, n - 1)]) - int(t[0])) / 1e6
-            print(f"  t+{elapsed:5.1f}s  ev{s:6d}/{n}  spikes {counts.tolist()}  -> {decision}", flush=True)
+            print(f"  t+{elapsed:5.1f}s  ev{s:6d}/{n}  spikes {eff.astype(int).tolist()}  -> {decision}", flush=True)
 
     time.sleep(2.5)
-    for e_ in out_buf.get_events():
-        f_ = getattr(e_, "feature", -1)
-        if 0 <= f_ < n_classes:
-            counts[f_] += 1
+    if args.arch != "phase":
+        for e_ in out_buf.get_events():
+            f_ = getattr(e_, "feature", -1)
+            if 0 <= f_ < n_classes:
+                counts[f_] += 1
 
-    order = np.argsort(counts)[::-1]
-    print(f"\nFINAL VERDICT: {names[order[0]]}  ({counts.tolist()})  "
+    eff = counts * gains
+    order = np.argsort(eff)[::-1]
+    print(f"\nFINAL VERDICT: {names[order[0]]}  gained={eff.astype(int).tolist()}  raw={counts.astype(int).tolist()}  "
           f"wall time {time.time()-t0:.0f}s", flush=True)
-    if viz is not None:
-        big.set_text(names[order[0]])
-        sub.set_text("FINAL — close window to exit")
-        plt.ioff(); plt.show()
+    if viz is not None and not args.autoexit:
+        viz[1](eff, names[order[0]], f"FINAL: {names[order[0]]}")
+        # hold the verdict frame for the camera, then exit CLEANLY on our own —
+        # hard kills while the device is open wedge the chip for the next run
+        t_end = time.time()
+        try:
+            while time.time() - t_end < 25.0:
+                viz[2].update()
+                time.sleep(0.1)
+        except Exception:
+            pass
     try:
         disable_timestamps(hw.device)
     except Exception:
