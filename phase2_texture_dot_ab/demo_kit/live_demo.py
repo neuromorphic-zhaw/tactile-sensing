@@ -24,6 +24,7 @@ import numpy as np
 import torch
 import samna
 import tkinter as tk
+from PIL import Image, ImageTk
 from sinabs.backend.dynapcnn import DynapcnnNetwork
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -58,8 +59,8 @@ def main():
     ap.add_argument("--arch", choices=["tex", "phase"], required=True)
     ap.add_argument("--model", required=True)
     ap.add_argument("--device", default="speck2fdevkit:0")
-    ap.add_argument("--plots", action="store_true",
-                    help="show samnagui DVS+power plots (default off — clean demo view)")
+    ap.add_argument("--no_plots", action="store_true",
+                    help="hide the samnagui DVS input window (default on)")
     ap.add_argument("--sliders", action="store_true", help="show per-class gain sliders")
     ap.add_argument("--window", type=float, default=0.5, help="display update period s")
     ap.add_argument("--trail", type=int, default=6, help="trailing integration windows")
@@ -98,7 +99,7 @@ def main():
     # clean events forwarded to the visualizer. Display path only.
     clean_src = None
     gui = None
-    if args.plots:
+    if not args.no_plots:
         gui = subprocess.Popen([SAMNAGUI, ENDPOINT, "-W", "0.85", "-H", "0.85"])
         graph = samna.graph.EventFilterGraph()
         clean_src = samna.BasicSourceNode_speck2f_event_output_event()
@@ -124,9 +125,6 @@ def main():
         cfg_src.write([samna.ui.VisualizerConfiguration(plots=[
             samna.ui.ActivityPlotConfiguration(
                 128, 128, "DVS Layer", layout=[0, 0, 1, 0.7]),
-            samna.ui.PowerMeasurementPlotConfiguration(
-                "Power Consumption", 5, ["io", "ram", "logic", "vddd", "vdda"],
-                [0, 0.7, 1, 1], 10, 2),
         ])])
         print("samnagui live: DVS + power", flush=True)
 
@@ -188,9 +186,15 @@ def main():
     # --- prediction window (text-only tk) ---
     root = tk.Tk()
     root.title(f"Speck2f LIVE — {args.arch}")
-    root.geometry("900x520")
-    pred = tk.Label(root, text="idle", font=("Arial", 110, "bold"), fg="#777777")
-    pred.pack(pady=(70, 0), expand=True)
+    root.geometry("1440x780")
+    panel = tk.Frame(root)
+    panel.pack(fill="both", expand=True)
+    img_l = tk.Label(panel, bg="black")
+    img_l.pack(side="left", padx=12, pady=12)
+    rframe = tk.Frame(panel)
+    rframe.pack(side="left", fill="both", expand=True)
+    pred = tk.Label(rframe, text="idle", font=("Arial", 72, "bold"), fg="#777777")
+    pred.pack(pady=(200, 0), expand=True)
     ctxt_l = tk.Label(root, text="", font=("Consolas", 12))
     counts_l = tk.Label(root, text="", font=("Consolas", 11), justify="left")
     hint = tk.Label(root, text="", font=("Consolas", 9), fg="#888888")
@@ -265,7 +269,7 @@ def main():
                 # (stillness == absence by input rate — only the retreat burst
                 # or very long silence may end it); retreat closes fast.
                 ep["quiet"] = ep["quiet"] + 1 if nd < 250 else 0
-                close_need = {"motion": 6, "contact": 16, "retreat": 3}.get(sm["state"], 6) \
+                close_need = {"motion": 6, "contact": 10**9, "retreat": 3}.get(sm["state"], 6) \
                     if args.arch == "phase" else args.ep_quiet
                 trail.append(counts)
                 if ep["quiet"] >= close_need:
