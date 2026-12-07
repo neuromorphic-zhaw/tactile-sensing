@@ -58,6 +58,9 @@ def main():
     ap.add_argument("--arch", choices=["tex", "phase"], required=True)
     ap.add_argument("--model", required=True)
     ap.add_argument("--device", default="speck2fdevkit:0")
+    ap.add_argument("--plots", action="store_true",
+                    help="show samnagui DVS+power plots (default off — clean demo view)")
+    ap.add_argument("--sliders", action="store_true", help="show per-class gain sliders")
     ap.add_argument("--window", type=float, default=0.5, help="display update period s")
     ap.add_argument("--trail", type=int, default=6, help="trailing integration windows")
     ap.add_argument("--threshold", type=int, default=8, help="min spikes for a verdict")
@@ -93,36 +96,39 @@ def main():
     # raw_monitor is PRE-filter -> python-side denoise (spatiotemporal
     # correlation: keep only events with a recently-active 8-neighbour),
     # clean events forwarded to the visualizer. Display path only.
-    gui = subprocess.Popen([SAMNAGUI, ENDPOINT, "-W", "0.85", "-H", "0.85"])
-    graph = samna.graph.EventFilterGraph()
-    clean_src = samna.BasicSourceNode_speck2f_event_output_event()
-    _, _, streamer = graph.sequential(
-        [clean_src, "Speck2fDvsToVizConverter", "VizEventStreamer"])
-    cfg_src, _ = graph.sequential(
-        [samna.BasicSourceNode_ui_event(), streamer])
-    streamer.set_streamer_endpoint(ENDPOINT)
+    clean_src = None
+    gui = None
+    if args.plots:
+        gui = subprocess.Popen([SAMNAGUI, ENDPOINT, "-W", "0.85", "-H", "0.85"])
+        graph = samna.graph.EventFilterGraph()
+        clean_src = samna.BasicSourceNode_speck2f_event_output_event()
+        _, _, streamer = graph.sequential(
+            [clean_src, "Speck2fDvsToVizConverter", "VizEventStreamer"])
+        cfg_src, _ = graph.sequential(
+            [samna.BasicSourceNode_ui_event(), streamer])
+        streamer.set_streamer_endpoint(ENDPOINT)
 
-    pm = dk.get_power_monitor()
-    graph.sequential([pm.get_source_node(),
-                      "MeasurementToVizConverter", streamer])
+        pm = dk.get_power_monitor()
+        graph.sequential([pm.get_source_node(),
+                          "MeasurementToVizConverter", streamer])
 
-    for _ in range(300):
-        if streamer.wait_for_receiver_count(100) > 0:
-            break
-        if gui.poll() is not None:
-            raise RuntimeError("samnagui exited before connecting")
-    else:
-        raise RuntimeError("no visualizer receiver")
-    graph.start()
-    pm.start_auto_power_measurement(100.0)
-    cfg_src.write([samna.ui.VisualizerConfiguration(plots=[
-        samna.ui.ActivityPlotConfiguration(
-            128, 128, "DVS Layer", layout=[0, 0, 1, 0.7]),
-        samna.ui.PowerMeasurementPlotConfiguration(
-            "Power Consumption", 5, ["io", "ram", "logic", "vddd", "vdda"],
-            [0, 0.7, 1, 1], 10, 2),
-    ])])
-    print("samnagui live: DVS + power", flush=True)
+        for _ in range(300):
+            if streamer.wait_for_receiver_count(100) > 0:
+                break
+            if gui.poll() is not None:
+                raise RuntimeError("samnagui exited before connecting")
+        else:
+            raise RuntimeError("no visualizer receiver")
+        graph.start()
+        pm.start_auto_power_measurement(100.0)
+        cfg_src.write([samna.ui.VisualizerConfiguration(plots=[
+            samna.ui.ActivityPlotConfiguration(
+                128, 128, "DVS Layer", layout=[0, 0, 1, 0.7]),
+            samna.ui.PowerMeasurementPlotConfiguration(
+                "Power Consumption", 5, ["io", "ram", "logic", "vddd", "vdda"],
+                [0, 0.7, 1, 1], 10, 2),
+        ])])
+        print("samnagui live: DVS + power", flush=True)
 
     # --- readout sink -> background drain thread ---
     sink = samna.graph.sink_from(dk.get_model().get_source_node())
@@ -173,7 +179,7 @@ def main():
                 if (now - nb < CORR_T).any():
                     keep.append(e)
                 last_ev[y, x] = now
-            if keep:
+            if keep and clean_src is not None:
                 clean_src.write(keep)
             time.sleep(0.005)
 
@@ -182,15 +188,12 @@ def main():
     # --- prediction window (text-only tk) ---
     root = tk.Tk()
     root.title(f"Speck2f LIVE — {args.arch}")
-    root.geometry("760x340")
-    pred = tk.Label(root, text="idle", font=("Arial", 38, "bold"), fg="#777777")
-    pred.pack(pady=(12, 0))
+    root.geometry("900x520")
+    pred = tk.Label(root, text="idle", font=("Arial", 110, "bold"), fg="#777777")
+    pred.pack(pady=(70, 0), expand=True)
     ctxt_l = tk.Label(root, text="", font=("Consolas", 12))
-    ctxt_l.pack()
     counts_l = tk.Label(root, text="", font=("Consolas", 11), justify="left")
-    counts_l.pack(pady=(6, 0))
     hint = tk.Label(root, text="", font=("Consolas", 9), fg="#888888")
-    hint.pack()
 
     # --- episode-aware trailing-window decode ---
     # Episode opens when one window exceeds EP_START output spikes (contact
@@ -225,7 +228,8 @@ def main():
     gains = [1.0] * n_classes
     sliders = []
     gframe = tk.Frame(root)
-    gframe.pack(pady=(4, 0))
+    if args.sliders:
+        gframe.pack(pady=(4, 0))
     for i, nm in enumerate(names):
         sl = tk.Scale(gframe, from_=0.2, to=60.0, resolution=0.2,
                       orient="horizontal", length=110, label=nm,
@@ -346,7 +350,7 @@ def main():
     try:
         while True:
             root.update()
-            if gui.poll() is not None:
+            if gui is not None and gui.poll() is not None:
                 break
             time.sleep(0.05)
     except (KeyboardInterrupt, tk.TclError):
@@ -367,7 +371,7 @@ def main():
             pm.stop_auto_power_measurement()
         except Exception:
             pass
-        if gui.poll() is None:
+        if gui is not None and gui.poll() is None:
             gui.terminate()
         print("done", flush=True)
 
