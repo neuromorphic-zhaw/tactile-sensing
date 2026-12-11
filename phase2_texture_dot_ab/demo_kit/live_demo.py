@@ -125,6 +125,9 @@ def main():
         cfg_src.write([samna.ui.VisualizerConfiguration(plots=[
             samna.ui.ActivityPlotConfiguration(
                 128, 128, "DVS Layer", layout=[0, 0, 1, 0.7]),
+            samna.ui.PowerMeasurementPlotConfiguration(
+                "Power Consumption", 5, ["io", "ram", "logic", "vddd", "vdda"],
+                [0, 0.7, 1, 1], 10, 2),
         ])])
         print("samnagui live: DVS + power", flush=True)
 
