@@ -237,6 +237,103 @@ merge `aggregate_specksim.py`.
    power-hungry and noisy on silicon. 13/15 coverage, eval jobs killed
    2026-11-30 with the matrix otherwise complete.
 
+
+## Track 5 — continuous fixed-event unified training (2026-12-13)
+
+Motivation: live deployment is a continuous stream (approach -> touch ->
+retreat), but curated-phase training never shows the network what non-contact
+looks like. New dataset family `continuous/evN{2000,4000}/{dot,nodot}`:
+each clip kept as ONE continuous episode, cut into bins of exactly N events
+(variable bins per clip: 99-495 at evN2000/dot), boundary-straddling bins
+masked, unified 7-class target (approach / retreat / 5 touch-surfaces),
+state carried across the whole episode. 100 clips, same balanced 20/class
+protocol.
+
+Controlled loss comparison (identical data/split, seed 42) — the question:
+does the natural touch-dominated event stream overtrain surface firing?
+
+| final test (dot/evN2000) | flat (naive mean CE) | phase-balanced | weighted (0;.25;.5;.25) |
+|---|---|---|---|
+| surface-within-touch | 53.8% | 50.8% | 48.9% |
+| contact detection | 94.3% | 90.8% | 81.5% |
+| **false surface during non-contact** | **27.3%** | 11.8% | **9.3%** |
+| approach accuracy | 66.6% | **93.6%** | 91.6% |
+| retreat accuracy | 60.9% | 78.8% | **88.0%** |
+| curved (hardest class) | **29.8%** | 6.3% | 17.0% |
+| selection score | 64.9% | **69.4%** | 67.7% |
+
+Bin-size comparison (dot, balanced loss): evN4000 vs evN2000 final test —
+selection 68.0 vs 69.4, falseSurf **7.4 vs 11.8**, approach 96.8 vs 93.6,
+retreat **85.6 vs 78.8**, curved **28.1 vs 6.3**, but contact detection
+78.5 vs 90.8. Coarser bins cost nothing in surface accuracy, improve
+false-firing/phase behavior at half the compute — bin-size sensitivity
+points AWAY from smaller N, not toward it.
+
+Findings so far:
+1. **The allocation hypothesis is confirmed.** Naive flat loss buys +3%
+   surface accuracy at the cost of 2.3x false surface firing and much worse
+   approach/retreat recognition. Loss normalization per phase+clip is not
+   optional for continuous training.
+2. **Training instability is universal across variants**: all runs reach
+   peak behavior around ep19-40, then regress/collapse toward surface
+   suppression. Flat additionally diverges in raw loss even at halved LR.
+   Best checkpoints are captured at the peaks; root cause open (long-episode
+   BPTT / non-leaky state accumulation / single-softmax multi-task
+   interference are the candidates).
+3. Retreat errors in continuous models go to surface classes
+   (membrane carry-over), never to approach — same failure shape as the
+   silicon "dead retreat readout".
+4. curved is the hardest surface class and gets squeezed further by loss
+   normalization (6.3% balanced vs 29.8% flat) — tension between false-fire
+   suppression and minority-class surface learning.
+5. Weighted-t50 is the best deployment compromise: lowest false firing,
+   best retreat protection (88%), mid surface accuracy. Strict balanced
+   squeezes curved hardest.
+6. nodot replication + evN4000 loss-variant matrix in progress at time of
+   writing.
+
+
+### Replication matrix complete (2026-12-14 morning)
+
+False surface firing during non-contact across all finished conditions:
+
+| falseSurf | flat | balanced | weighted-t50 |
+|---|---|---|---|
+| dot/evN2000 | 27.3% | 11.8% | 9.3% |
+| dot/evN4000 | 37.1% | 7.4% | 22.0% |
+| nodot/evN2000 | 55.6% | 11.6% | 17.1% |
+
+- Allocation hypothesis replicated in every condition; nodot/flat is the
+  extreme pathology: 55.6% false firing AND retreat accuracy literally 0.0%.
+- dot beats nodot on continuous surface learning everywhere (sel ~68-69 vs ~64)
+  — consistent with dense early-contact events on the dot gel.
+- Known caveat: checkpoint selection rewards surfTouch heavily, so some "best"
+  checkpoints are high-surface/high-falsefire tradeoffs; comparisons should
+  read falseSurf alongside selection score.
+
+## Demo-model loss rebalancing (2026-12-13/14)
+
+Motivation: silicon live demo — retreat readout dead, flat/curved over-fire.
+Same-deployment-architecture retraining with class-weighted CE only:
+
+| phase model | approach | touch | retreat |
+|---|---|---|---|
+| ph_dot_base | 90.9% | 83.8% | 64.2% |
+| ph_dot_rw2 (retreat x2) | 91.1% | 73.0% | **84.4%** |
+
+retreat->touch absorption halved (170->74 bins); pendulum cost is touch->retreat
+confusion up (95->205) — acceptable for silicon since dead retreat was the
+hard failure, but dose-response rw3 pending.
+
+| surface model (per-clip, n=15) | test acc | notes |
+|---|---|---|
+| dot_evT166_s2 champion | 80.0% | grid->flat absorption |
+| dot_evT166_s2_cw15 (c/e/g x1.5) | 86.7% | grid fixed 3/3; curved/edge unchanged |
+
+Note: n=3 clips/class means single-clip resolution; direction positive but
+needs chip-level replay eval. tex_cw2 (x2) + ph_rw3 (x3) queued behind
+cluster image-update maintenance (both GPU nodes draining 2026-12-14).
+
 ## Conclusion so far
 
 - Dot contribution: at best neutral, possibly negative (curved/grid) — not yet significant

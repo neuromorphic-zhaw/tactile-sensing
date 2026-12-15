@@ -1,10 +1,10 @@
 #!/bin/bash
 #SBATCH --job-name=uni
-#SBATCH --partition=earth-4
+#SBATCH --partition=earth-5
 #SBATCH --nodes=1
 #SBATCH --gres=gpu:1
 #SBATCH --cpus-per-task=8
-#SBATCH --mem=64G
+#SBATCH --mem=16G
 #SBATCH --time=8:00:00
 
 # phase-recognition trainer launcher; env: COND TAG HOLDOUT (-1=baseline)

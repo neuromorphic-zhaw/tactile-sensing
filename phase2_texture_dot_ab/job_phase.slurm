@@ -38,4 +38,5 @@ python -u "$VD/train_phase.py" \
     --batch ${BS:-8} \
     --lr ${LR:-2e-4} \
     --weight_decay ${WD:-1e-4} \
-    --seed ${SEED:-42}
+    --seed ${SEED:-42} \
+    --class_weights "${CLASS_WEIGHTS:-}"

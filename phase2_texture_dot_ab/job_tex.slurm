@@ -55,4 +55,5 @@ python -u "$VD/train_tex.py" \
     --noise_drop ${NOISE_DROP:-0.10} \
     --noise_add ${NOISE_ADD:-0.0} \
     --noise_shift ${NOISE_SHIFT:-0} \
+    --class_weights "${CLASS_WEIGHTS:-}" \
     ${PRETRAINED:+--pretrained "$PRETRAINED"}

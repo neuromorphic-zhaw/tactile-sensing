@@ -45,6 +45,8 @@ def parse_args():
     ap.add_argument("--noise_drop", type=float, default=0.10)
     ap.add_argument("--noise_add", type=float, default=0.0)
     ap.add_argument("--noise_shift", type=int, default=0)
+    ap.add_argument("--class_weights", type=str, default="",
+                    help="comma/semicolon-separated per-class CE weights (class order)")
     return ap.parse_args()
 
 
@@ -207,7 +209,13 @@ def main():
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr,
                                   weight_decay=args.weight_decay)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, args.epochs)
-    criterion = nn.CrossEntropyLoss()
+    if args.class_weights:
+        ws = [float(x) for x in args.class_weights.replace(";", ",").split(",")]
+        assert len(ws) == n_classes, f"class_weights must have {n_classes} values"
+        criterion = nn.CrossEntropyLoss(weight=torch.tensor(ws, dtype=torch.float32, device=device))
+        print(f"class weights {ws} (order: {classes})")
+    else:
+        criterion = nn.CrossEntropyLoss()
 
     best_val, best_path = 0.0, os.path.join(args.out, "best.pt")
     for epoch in range(args.epochs):
@@ -236,7 +244,10 @@ def main():
                 sinabs.utils.reset_states(model.spiking_backbone)
                 vp.extend(model(data).argmax(1).cpu().numpy())
                 vt.extend(target.cpu().numpy())
-        vacc = 100.0 * np.mean(np.array(vp) == np.array(vt))
+        vp_a, vt_a = np.array(vp), np.array(vt)
+        vacc = 100.0 * np.mean(vp_a == vt_a)
+        pc = [100.0 * np.mean(vp_a[vt_a == c] == c) if (vt_a == c).any() else float("nan")
+              for c in range(n_classes)]
         marker = ""
         if vacc > best_val:
             best_val = vacc
@@ -244,7 +255,8 @@ def main():
             marker = "  [BEST]"
         print(f"ep {epoch+1:03d}/{args.epochs} | loss {tot_loss/max(nb,1):.4f} | "
               f"val {vacc:.2f}% | best {best_val:.2f}% | "
-              f"{time.time()-t0:.0f}s{marker}", flush=True)
+              + " ".join(f"{classes[c][:4]} {pc[c]:.0f}" for c in range(n_classes))
+              + f" | {time.time()-t0:.0f}s{marker}", flush=True)
         scheduler.step()
 
     sd = torch.load(best_path, map_location=device)
