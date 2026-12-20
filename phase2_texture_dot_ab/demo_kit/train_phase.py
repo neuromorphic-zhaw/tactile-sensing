@@ -40,6 +40,8 @@ def parse_args():
     ap.add_argument("--lr", type=float, default=2e-4)
     ap.add_argument("--weight_decay", type=float, default=1e-4)
     ap.add_argument("--seed", type=int, default=42)
+    ap.add_argument("--class_weights", type=str, default="",
+                    help="comma/semicolon-separated weights for approach,touch,retreat")
     return ap.parse_args()
 
 
@@ -113,15 +115,15 @@ class PhaseNet(nn.Module):
         return out.reshape(b, t, -1)          # (b, t, 3) per-timestep logits
 
 
-def masked_ce(logits, phase):
-    """mean CE over valid (phase >= 0) timesteps."""
+def masked_ce(logits, phase, weight=None):
+    """mean CE over valid (phase >= 0) timesteps, optional per-class weights."""
     b, t, n = logits.shape
     lp = logits.reshape(b * t, n)
     ph = phase.reshape(b * t)
     mask = ph >= 0
     if mask.sum() == 0:
         return torch.tensor(0.0, device=logits.device, requires_grad=True), mask
-    return nn.functional.cross_entropy(lp[mask], ph[mask]), mask
+    return nn.functional.cross_entropy(lp[mask], ph[mask], weight=weight), mask
 
 
 def evaluate(model, loader, device):
@@ -217,6 +219,12 @@ def main():
     opt = torch.optim.Adam(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=args.epochs)
 
+    class_w = None
+    if args.class_weights:
+        ws = [float(x) for x in args.class_weights.replace(";", ",").split(",")]
+        assert len(ws) == 3, "class_weights must have 3 values (approach,touch,retreat)"
+        class_w = torch.tensor(ws, dtype=torch.float32, device=device)
+        print(f"class weights (approach/touch/retreat): {ws}")
     best_val, best_path = -1.0, os.path.join(args.out, "best.pt")
     t_start = time.time()
     for epoch in range(args.epochs):
@@ -226,19 +234,20 @@ def main():
         for data, phase, label in train_loader:
             data, phase = data.to(device), phase.to(device)
             sinabs.utils.reset_states(model.spiking_backbone)
-            loss, _ = masked_ce(model(data), phase)
+            loss, _ = masked_ce(model(data), phase, weight=class_w)
             opt.zero_grad()
             loss.backward()
             opt.step()
             tot_loss += loss.item(); nb += 1
-        vacc, _, _, _ = evaluate(model, val_loader, device)
+        vacc, vpp, _, _ = evaluate(model, val_loader, device)
+        sel = float(np.mean(vpp))          # balanced mean of per-phase accs
         marker = ""
-        if vacc > best_val:
-            best_val = vacc
+        if sel > best_val:
+            best_val = sel
             torch.save(model.state_dict(), best_path)
             marker = "  [BEST]"
         print(f"ep {epoch+1:03d}/{args.epochs} | loss {tot_loss/max(nb,1):.4f} | "
-              f"val {vacc:.2f}% | best {best_val:.2f}% | "
+              f"val {vacc:.2f}% | sel {sel:.2f}% | app {vpp[0]:.1f}% touch {vpp[1]:.1f}% ret {vpp[2]:.1f}% | best {best_val:.2f}% | "
               f"{time.time()-t0:.0f}s{marker}", flush=True)
         scheduler.step()
 
