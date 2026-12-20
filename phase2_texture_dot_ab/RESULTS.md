@@ -329,6 +329,17 @@ hard failure, but dose-response rw3 pending.
 |---|---|---|
 | dot_evT166_s2 champion | 80.0% | grid->flat absorption |
 | dot_evT166_s2_cw15 (c/e/g x1.5) | 86.7% | grid fixed 3/3; curved/edge unchanged |
+| dot_evT166_s2_cw2 (c/e/g x2) | **93.3%** | curved fixed 3/3; only edge->curved remains (physically sensible) |
+
+| phase dose-response | approach | touch | retreat | verdict |
+|---|---|---|---|---|
+| ph_dot_base | 90.9% | 83.8% | 64.2% | retreat dead on silicon |
+| ph_dot_rw2 (x2) | 91.1% | 73.0% | **84.4%** | **optimum** |
+| ph_dot_rw3 (x3) | 98.6%* | 34.9% | 78.9% | overcorrects: touch destroyed (*app inflated by overprediction) |
+
+Texture weighting improves monotonically (80 -> 86.7 -> 93.3) with no
+collateral absorption; phase weighting has a clear interior optimum at x2.
+tex_cw2_candidate.pt staged in demo_kit alongside rw2.
 
 Note: n=3 clips/class means single-clip resolution; direction positive but
 needs chip-level replay eval. tex_cw2 (x2) + ph_rw3 (x3) queued behind
