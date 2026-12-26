@@ -16,6 +16,7 @@ import argparse
 import glob
 import json
 import os
+import re
 import time
 
 import matplotlib
@@ -47,6 +48,9 @@ def parse_args():
     ap.add_argument("--noise_shift", type=int, default=0)
     ap.add_argument("--class_weights", type=str, default="",
                     help="comma/semicolon-separated per-class CE weights (class order)")
+    ap.add_argument("--group_regex", type=str, default="",
+                    help="optional filename regex; capture group 1 stratifies train/val/test "
+                         "within each class (used for balanced slide-direction splits)")
     return ap.parse_args()
 
 
@@ -164,15 +168,30 @@ def main():
     # split can drop a class entirely from test (happened: nodot test had
     # 4/5 classes), making accuracy meaningless
     per_class = {}
+    group_of = {}
     for i, f in enumerate(full.file_list):
         with np.load(f) as d:
-            per_class.setdefault(int(d["label"]), []).append(i)
+            label = int(d["label"])
+        if args.group_regex:
+            m = re.search(args.group_regex, os.path.basename(f))
+            group = m.group(1) if m else "nogroup"
+            key = (label, group)
+            group_of[i] = group
+        else:
+            key = label
+        per_class.setdefault(key, []).append(i)
     rng = np.random.RandomState(args.seed)
     tr_idx, va_idx, te_idx = [], [], []
     for cls in sorted(per_class):
         idx = np.array(per_class[cls])
         rng.shuffle(idx)
-        ntr, nva = int(0.70 * len(idx)), int(0.15 * len(idx))
+        if args.group_regex:
+            nva = int(round(0.15 * len(idx)))
+            nte = int(round(0.15 * len(idx)))
+            ntr = len(idx) - nva - nte
+        else:
+            ntr, nva = int(0.70 * len(idx)), int(0.15 * len(idx))
+            nte = len(idx) - ntr - nva
         tr_idx += idx[:ntr].tolist()
         va_idx += idx[ntr:ntr + nva].tolist()
         te_idx += idx[ntr + nva:].tolist()
@@ -180,9 +199,12 @@ def main():
     va = torch.utils.data.Subset(full, sorted(va_idx))
     te = torch.utils.data.Subset(full, sorted(te_idx))
     # persist test indices so the A/B uses identical held-out logic
-    json.dump({"test_indices": te.indices, "classes": classes,
-               "seed": args.seed},
-              open(os.path.join(args.out, "split.json"), "w"))
+    split_meta = {"test_indices": te.indices, "classes": classes,
+                  "seed": args.seed, "split_mode": "class_group" if args.group_regex else "class"}
+    if args.group_regex:
+        split_meta["group_regex"] = args.group_regex
+        split_meta["test_groups"] = {str(i): group_of.get(i, "nogroup") for i in te.indices}
+    json.dump(split_meta, open(os.path.join(args.out, "split.json"), "w"))
 
     loader_args = dict(batch_size=args.batch, num_workers=4, pin_memory=True,
                        persistent_workers=True)

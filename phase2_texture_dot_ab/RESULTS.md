@@ -81,6 +81,94 @@ Verdict: phases yes, surfaces no.
   remains the validated deployment architecture — unified is half-strength
   on surfaces even after fair integration.
 
+## Planned track 4 — slide/shear-state detection
+
+**Status (2026-12-26): first dataset collected and transferred; offline baseline training in progress — no validated result yet.**
+
+Objective: classify the *contact state during sustained touch*, after the
+approach transient has completed and before retreat begins:
+
+| class | physical meaning |
+|---|---|
+| `hold_wiggle` | near-static contact with only small-amplitude wiggle / incidental micro-motion |
+| `slide` | deliberate tangential drag of the gel over the surface, mimicking sliding touch |
+
+Initial target is binary `hold_wiggle` vs `slide`. Directional slide
+recognition (left/right/up/down or continuous direction) is a later
+extension, not the first milestone.
+
+This is distinct from track-2 phase recognition: approach and retreat are
+not classes here and should be masked/excluded. It is also distinct from
+track-1 surface identity: the surface may remain fixed while the contact
+state changes. In deployment this would complement the phase gate —
+first establish that the sensor is in contact, then estimate whether the
+contact is stationary or sliding.
+
+Required new data:
+
+- sustained-contact whole-clip recordings labeled `hold_wiggle` or
+  `slide` — the first dataset does not mix behaviors within one clip;
+- **markerless (`nodot`) gel as the primary and initially only condition**
+  — repeated dragging erases hand-drawn marker dots, making a
+  dot-dependent slide detector impractical for deployment;
+- approach/retreat transitions excluded: the operator establishes contact
+  before pressing SPACE, then the 10 s labeled behavior begins;
+- required drag direction plus surface, gel serial/batch, and operator
+  logged per clip; drag speed is not a required label in the first dataset;
+- balanced drag directions plus repeated sessions and natural speed
+  variation, so the model cannot memorize one trajectory or hand motion.
+
+Implemented collection protocol (`record_slide.py`):
+
+- setup selects surface + whole-clip behavior; slide clips cannot start
+  without a direction label;
+- SPACE starts recording;
+- a wall-clock watchdog hard-stops acquisition at 10 s independently of
+  GUI timing; SPACE during recording is ignored;
+- ESC aborts the active clip without saving;
+- output: `data/dataset_slide/<condition>/<behavior>/`
+  `<date>_<behavior>_<surface>_<direction>_<nn>.h5` with protocol metadata
+  in H5 attrs and behavior/hard-stop marks in `phase_*` datasets.
+
+A small dotted-gel control can still be recorded later if we want to
+quantify how much shear information markers add, but the core deliverable
+is markerless-gel slide detection.
+
+First dataset status (2026-12-26):
+
+- 200 valid whole-behavior clips collected on the flat surface:
+  100 `hold_wiggle` + 100 `slide`, with 25 slide clips in each direction
+  (`left/right/up/down`);
+- raw H5 dataset transferred to HPC with all 200 SHA256 hashes verified at
+  `data/phase2_texture_dot_ab/dataset_slide_raw/`;
+- first baseline training job launched with the existing count-bin recipe:
+  `job_slide.slurm`, job `1561647`, `evT166` + stride 2, classes
+  `[hold_wiggle, slide]`. `--slice all` is correct here because the recorder
+  already trims each file at the 10 s hard stop;
+- a fixed-time-bin direction-stratified ablation was also launched as job
+  `1561760` (`timeT166` + stride 2), preserving absolute event-rate
+  differences while keeping the same 166-step input length;
+- count-binning is only the first controlled baseline: it normalizes away
+  absolute event-rate differences that may be physically relevant for
+  sliding, so fixed-time-window rasters remain an important ablation;
+- collection-order caveat: all 100 hold clips were recorded first, followed
+  by direction-blocked slide clips (`left`, `right`, `up`, `down`). Offline
+  train/test accuracy can therefore exploit session drift, lighting changes,
+  or gel-state changes in addition to physical sliding. This dataset is a
+  useful prototype, but a conclusive dataset should interleave hold and
+  slide directions within each session; leave-one-direction-out evaluation
+  is the minimum additional control.
+
+Scientific question: does the markerless gel carry enough shear,
+micro-slip, and surface-motion structure to distinguish sliding from
+near-static contact? This is a harder sensing problem than marker-assisted
+shear detection, but it is the practical deployment condition.
+
+Evaluation doctrine: because sliding is inherently spatiotemporal,
+offline count-binned accuracy is only a training diagnostic. The claim
+must be evaluated as continuous streaming inference in Specksim and then
+on physical Speck2f silicon with deterministic event replay.
+
 ## How to read the file structure
 
 ```

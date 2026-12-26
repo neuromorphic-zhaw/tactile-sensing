@@ -56,6 +56,18 @@ dropout 30% / 1% hot-pixel noise / ±8 px spatial jitter / combined)
 close the dot gap? If yes → overfitting hypothesis confirmed; if no →
 dots genuinely uninformative for those surfaces.
 
+**Active next objective — slide/shear-state detection**: during the
+steady-contact epoch, distinguish near-static touch with small-amplitude
+wiggle from directional tangential dragging. Approach/retreat transitions
+are excluded; this is a contact-state problem, not a press-cycle phase
+problem. The intended deployment condition is the **markerless (`nodot`)
+gel**, because hand-drawn marker dots are not durable under repeated
+dragging. The first balanced dataset is collected: 100 `hold_wiggle` and
+100 `slide` whole-clip recordings on the flat surface, with 25 clips per
+drag direction. It has been transferred to HPC and the first count-binned
+baseline training job is running; fixed-time-window raster ablations and
+streaming event-level validation remain open.
+
 **Not yet done**: event-level specksim needs the N-class port of
 `eval_specksim_events.py` — no phase-2 deployment claims until then
 (standing rule). Track-2 phase-recognition trainer not yet built.
@@ -85,7 +97,7 @@ top level; all datasets live centrally under `data/`.
 | `phase1_curvature/specksim_eval/` | Slurm jobs + logs for event-level evals |
 | `phase1_curvature/non-speck-compatible/` | Legacy pre-Speck-constraint experiments (kept for reference) |
 | `phase1_curvature/eval_cm.py`, `quant_eval/`, `specksim_sanity/` | Early quantized/binned eval + sanity checks |
-| `phase2_texture_dot_ab/` | Stage-2: 5-class surface classification (flat/curved/edge/soft/grid) as a controlled A/B — GelSight **with marker dots vs markerless** — plus track-2 approach/touch/retreat phase recognition. Spacebar recorder (`record_touch.py`), batch collector (`collect_tex.py`), count-bin prep (`prep_count_bins.py`) + phase prep (`prep_phase_bins.py`), N-class trainer with noise-augmentation knobs (`train_tex.py` → `runs/`), paired eval (`eval_compare.py`), sweeps (`sweep.sh`, `sweep_noise.sh`). **RESULTS.md = the experiment map.** See its README |
+| `phase2_texture_dot_ab/` | Stage-2: 5-class surface classification (flat/curved/edge/soft/grid) as a controlled A/B — GelSight **with marker dots vs markerless** — plus track-2 approach/touch/retreat phase recognition and active markerless-gel slide/shear-state detection (near-static wiggle vs directional drag). Spacebar recorders (`record_touch.py`, `record_slide.py`), batch collector (`collect_tex.py`), count-bin prep (`prep_count_bins.py`) + phase prep (`prep_phase_bins.py`), N-class trainer with noise-augmentation knobs (`train_tex.py` → `runs/`), paired eval (`eval_compare.py`), sweeps (`sweep.sh`, `sweep_noise.sh`). **RESULTS.md = the experiment map.** See its README |
 | `PROJECT_STATUS.md` | Detailed progress report (architecture, quantization, deploy notes) |
 | `LIVE_STATUS.md` | Auto-updating training dashboard snapshot |
 

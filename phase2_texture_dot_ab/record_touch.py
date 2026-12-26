@@ -41,7 +41,8 @@ PHASE_COLORS = {"idle": "#9e9e9e", "approach": "#ffb300", "touch": "#e53935",
 TOUCH_SECONDS = 10.0  # precise contact timer
 
 # mock event rates (events/sec) per phase — realistic touch dynamics
-MOCK_RATES = {"idle": 300, "approach": 8000, "touch": 22000, "retreat": 5000}
+MOCK_RATES = {"idle": 300, "approach": 8000, "touch": 22000, "retreat": 5000,
+              "hold_wiggle": 9000, "slide": 30000}
 
 
 class EventSource:
@@ -171,7 +172,8 @@ class EventSource:
                 pass
 
 
-def save_clip(path, dvs, pwr, phases, category, condition, touch_duration=None):
+def save_clip(path, dvs, pwr, phases, category, condition, touch_duration=None,
+              extra_attrs=None):
     """dvs: list of (x,y,t,p). phases: list of (t_sec, name, event_index)."""
     arr = np.asarray(dvs, dtype=np.int64) if dvs else np.zeros((0, 4), np.int64)
     with h5py.File(path, "w") as f:
@@ -199,6 +201,10 @@ def save_clip(path, dvs, pwr, phases, category, condition, touch_duration=None):
         f.attrs["event_count"] = len(dvs)
         if touch_duration is not None:
             f.attrs["touch_duration_s"] = touch_duration
+        if extra_attrs:
+            for key, value in extra_attrs.items():
+                if value is not None:
+                    f.attrs[key] = value
 
 
 class RecorderGUI:

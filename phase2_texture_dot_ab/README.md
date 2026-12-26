@@ -63,6 +63,77 @@ touch(3 s cap) / retreat segments BEFORE count-binning, so bins are
 never wasted on dead zones; per-bin labels 0/1/2, mask -1 join bins.
 Allocation ~32/46/21% — roughly balanced by construction.
 
+## Active track — slide/shear-state detection
+
+Goal: during the steady-contact epoch, teach Speck2f to distinguish
+
+1. **near-static contact / hold** — the gel remains in contact with only
+   small-amplitude wiggle or incidental micro-motion, and
+2. **slide / drag** — the contact patch is deliberately dragged in a
+   tangential direction, mimicking slip or sliding touch.
+
+This is deliberately **not** approach/touch/retreat recognition. The
+approach and retreat transitions should be excluded or masked; the
+classifier operates after contact is established and answers "is the
+contact essentially stationary, or is it sliding?" A binary `hold` vs
+`slide` detector is the first target. Directional slide classes
+(left/right/up/down or continuous direction regression) are a possible
+extension, not the initial requirement.
+
+The current 211-clip dataset does **not** contain deliberately labeled
+directional drags, so it cannot train or validate this objective. A new
+collection protocol is needed. Unlike the texture A/B study, the intended
+deployment condition here is **markerless (`nodot`) gel only**: repeated
+tangential dragging would continually erase hand-drawn marker dots, so a
+dot-dependent slide detector is not a practical deployment target. A
+small dotted-gel control may still be useful later for measuring how much
+shear information markers add, but it is not required for the main track.
+
+Required collection properties:
+
+- record sustained-contact sequences after approach has completed;
+- use the markerless gel as the primary/default condition;
+- label each whole 10 s clip as either `hold_wiggle` or `slide` in the
+  first dataset — no mixed-interval labeling;
+- require a drag-direction label before every `slide` clip;
+- log surface, gel serial/batch, and operator; drag speed is not a
+  required label in the first dataset;
+- perform each drag continuously for the full clip — abort and repeat if
+  the motion is accidentally interrupted;
+- balance drag directions and include natural speed variation so the
+  model learns shear/sliding rather than one operator's motion habit;
+- interleave hold and slide directions within each session rather than
+  recording all holds first and then direction blocks; otherwise offline
+  accuracy can exploit lighting/session/gel drift instead of sliding;
+- keep raw event streams, not only count-binned rasters, because the
+  cue is inherently spatiotemporal.
+
+Implemented recorder: `record_slide.py`. Select behavior and direction;
+when only one surface is configured it is selected automatically. Press
+SPACE once to start. The clip
+hard-stops automatically at 10 s, SPACE is ignored during recording, and
+ESC aborts without saving. Output layout:
+
+```text
+data/dataset_slide/nodot/{hold_wiggle,slide}/
+    <date>_<behavior>_<surface>_<direction>_<nn>.h5
+```
+
+Run from this directory:
+
+```bash
+python record_slide.py                 # hardware, nodot default
+python record_slide.py --operator ronald --gel_batch nodot01
+python record_slide.py --mock          # GUI/save-path test without devkit
+python record_slide.py --no_viz        # hardware without samnagui
+```
+
+Primary hypothesis: the markerless gel still carries enough shear,
+micro-slip, and surface-motion structure for reliable slide detection,
+even without marker-dot amplification. Deployment validation must follow
+the same rule as the rest of phase 2: binned torch accuracy is diagnostic
+only; claims require continuous-stream Specksim and physical-chip replay.
+
 ## Runbook
 
 ```bash
@@ -91,6 +162,48 @@ python train_tex.py --data ../data/phase2_texture_dot_ab/texture/evT166/nodot --
 # 4. Compare — per-class accuracy, deltas, confusion matrices, McNemar if paired
 python eval_compare.py --dot_run runs/dot_evT166 --nodot_run runs/nodot_evT166
 ```
+
+### Slide/shear-state track on HPC
+
+The raw markerless slide dataset lives on the cluster at:
+
+```text
+/cfs/earth/scratch/matheron/tactile-sensing/data/phase2_texture_dot_ab/dataset_slide_raw/nodot/
+```
+
+`job_slide.slurm` performs both steps in one GPU job: whole-clip evT
+count-binning (`--slice all`, correct because each H5 is already hard-stop
+trimmed) followed by binary `hold_wiggle` vs `slide` training:
+
+```bash
+cd /cfs/earth/scratch/matheron/tactile-sensing/phase2_texture_dot_ab
+sbatch job_slide.slurm
+# output: data/phase2_texture_dot_ab/slide/evT166/nodot/
+#         phase2_texture_dot_ab/runs/nodot_slide_evT166_s2/
+```
+
+Useful overrides:
+
+```bash
+# rate-preserving fixed-time bins (the key ablation)
+sbatch --export=ALL,PREP_MODE=time,TAG=slide_timeT166_s2_dirsplit job_slide.slurm
+# resolution/compute variants
+sbatch --export=ALL,BINS=332,TSTRIDE=4,TAG=slide_evT332_s4 job_slide.slurm
+sbatch --export=ALL,EPOCHS=150,SEED=43,TAG=slide_seed43 job_slide.slurm
+```
+
+By default the trainer now stratifies the split by drag direction, so each
+test set contains four clips from each slide direction plus 15 hold clips.
+Set `GROUP_REGEX=` to disable that behavior. After training,
+`eval_slide_predictions.py` reports direction-specific recall; this matters
+because left drags have much lower event rates than the other directions.
+
+The count-bin baseline is deployment-compatible with the existing trainer,
+but fixed-time-window rasterization must also be evaluated because slide
+detection may depend on absolute event rate. Offline results are not yet
+conclusive evidence of physical slide detection: the first session was
+recorded with all holds before direction-blocked slides, so interleaved
+collection and leave-one-direction-out controls remain necessary.
 
 ## Metrics
 
