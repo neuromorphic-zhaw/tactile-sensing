@@ -1,0 +1,73 @@
+{
+  "arch": "tex",
+  "model": "/home/ronald/tactile-sensing/phase2_texture_dot_ab/demo_kit/models/tex_cw2_candidate.pt",
+  "seconds": 8.0,
+  "per_second_counts": [
+    [
+      0,
+      2,
+      9,
+      2,
+      0
+    ],
+    [
+      0,
+      2,
+      7,
+      1,
+      0
+    ],
+    [
+      0,
+      2,
+      6,
+      2,
+      0
+    ],
+    [
+      0,
+      2,
+      8,
+      1,
+      0
+    ],
+    [
+      0,
+      3,
+      11,
+      2,
+      0
+    ],
+    [
+      0,
+      4,
+      11,
+      2,
+      0
+    ],
+    [
+      0,
+      2,
+      10,
+      2,
+      0
+    ],
+    [
+      0,
+      2,
+      11,
+      3,
+      0
+    ]
+  ],
+  "total_counts": [
+    0,
+    19,
+    73,
+    15,
+    0
+  ],
+  "total_spikes": 107,
+  "mean_spikes_per_second": 13.375,
+  "note": "sensor disabled; zero injected input; fresh deploy"
+}

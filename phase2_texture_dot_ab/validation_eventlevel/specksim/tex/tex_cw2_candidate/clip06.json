@@ -1,0 +1,33 @@
+{
+  "engine": "specksim",
+  "arch": "tex",
+  "model": "/home/ronald/tactile-sensing/phase2_texture_dot_ab/demo_kit/models/tex_cw2_candidate.pt",
+  "model_stem": "tex_cw2_candidate",
+  "cond": "dot",
+  "clip_pos": 6,
+  "test_index": 46,
+  "clip": "2026-11-26_flat_02.h5",
+  "clip_path": "/home/ronald/tactile-sensing/data/dataset_tex/dot/flat/2026-11-26_flat_02.h5",
+  "classes": [
+    "flat",
+    "curved",
+    "edge",
+    "soft",
+    "grid"
+  ],
+  "label": 0,
+  "n_events": 200000,
+  "protocol": "texture first-window-200K",
+  "counts": [
+    501,
+    377,
+    224,
+    262,
+    335
+  ],
+  "pred": 0,
+  "ok": true,
+  "n_output_spikes": 1699,
+  "tail": [],
+  "runtime_s": 418.22250485420227
+}

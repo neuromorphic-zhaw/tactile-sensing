@@ -1,0 +1,623 @@
+{
+  "generated_at_unix": 1797379635.6556768,
+  "task": "press-phase recognition dot/nodot regeneration",
+  "method": {
+    "preprocessing": "prep_phase_bins.py semantics: approach + first 3 s touch + retreat, evT166 count bins, join bins masked",
+    "split": "train_phase.py baseline stratified split, seed 42, 3 held-out clips per surface per condition",
+    "evaluation": "local checkpoint inference in torch/sinabs on CPU; model state reset before each clip; no chip emulation claim",
+    "classes": [
+      "flat",
+      "curved",
+      "edge",
+      "soft",
+      "grid"
+    ],
+    "phases": [
+      "approach",
+      "touch",
+      "retreat"
+    ]
+  },
+  "results": {
+    "dot": {
+      "condition": "dot",
+      "checkpoint": "phase2_texture_dot_ab/demo_kit/models/phase_champion.pt",
+      "overall_accuracy_pct": 82.47967479674797,
+      "confusion_counts": [
+        [
+          707,
+          57,
+          13
+        ],
+        [
+          101,
+          1014,
+          93
+        ],
+        [
+          0,
+          167,
+          308
+        ]
+      ],
+      "confusion_row_normalized": [
+        [
+          0.9099099099099099,
+          0.07335907335907337,
+          0.01673101673101673
+        ],
+        [
+          0.0836092715231788,
+          0.8394039735099338,
+          0.07698675496688742
+        ],
+        [
+          0.0,
+          0.35157894736842105,
+          0.6484210526315789
+        ]
+      ],
+      "per_phase": {
+        "approach": {
+          "precision_pct": 87.5,
+          "recall_pct": 90.990990990991,
+          "f1_pct": 89.21135646687696,
+          "support_bins": 777
+        },
+        "touch": {
+          "precision_pct": 81.90630048465266,
+          "recall_pct": 83.94039735099338,
+          "f1_pct": 82.91087489779233,
+          "support_bins": 1208
+        },
+        "retreat": {
+          "precision_pct": 74.39613526570048,
+          "recall_pct": 64.84210526315789,
+          "f1_pct": 69.29133858267717,
+          "support_bins": 475
+        }
+      },
+      "approach_retreat_cross_confusion_pct": 0.8365508365508365,
+      "n_test_clips": 15,
+      "test_indices": [
+        0,
+        1,
+        11,
+        26,
+        28,
+        37,
+        46,
+        50,
+        54,
+        63,
+        73,
+        75,
+        82,
+        93,
+        94
+      ],
+      "test_files": [
+        "data/dataset_tex/dot/curved/2026-11-25_curved_01.h5",
+        "data/dataset_tex/dot/curved/2026-11-25_curved_02.h5",
+        "data/dataset_tex/dot/curved/2026-11-26_curved_07.h5",
+        "data/dataset_tex/dot/edge/2026-11-26_edge_02.h5",
+        "data/dataset_tex/dot/edge/2026-11-26_edge_04.h5",
+        "data/dataset_tex/dot/edge/2026-11-27_edge_05.h5",
+        "data/dataset_tex/dot/flat/2026-11-26_flat_02.h5",
+        "data/dataset_tex/dot/flat/2026-11-26_flat_06.h5",
+        "data/dataset_tex/dot/flat/2026-11-26_flat_10.h5",
+        "data/dataset_tex/dot/grid/2026-11-25_grid_04.h5",
+        "data/dataset_tex/dot/grid/2026-11-27_grid_04.h5",
+        "data/dataset_tex/dot/grid/2026-11-27_grid_06.h5",
+        "data/dataset_tex/dot/soft/2026-11-25_soft_03.h5",
+        "data/dataset_tex/dot/soft/2026-11-27_soft_04.h5",
+        "data/dataset_tex/dot/soft/2026-11-27_soft_05.h5"
+      ],
+      "val_indices": [
+        8,
+        17,
+        18,
+        23,
+        31,
+        39,
+        44,
+        47,
+        52,
+        67,
+        74,
+        78,
+        81,
+        83,
+        96
+      ],
+      "train_indices": [
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        9,
+        10,
+        12,
+        13,
+        14,
+        15,
+        16,
+        19,
+        20,
+        21,
+        22,
+        24,
+        25,
+        27,
+        29,
+        30,
+        32,
+        33,
+        34,
+        35,
+        36,
+        38,
+        40,
+        41,
+        42,
+        43,
+        45,
+        48,
+        49,
+        51,
+        53,
+        55,
+        56,
+        57,
+        58,
+        59,
+        60,
+        61,
+        62,
+        64,
+        65,
+        66,
+        68,
+        69,
+        70,
+        71,
+        72,
+        76,
+        77,
+        79,
+        80,
+        84,
+        85,
+        86,
+        87,
+        88,
+        89,
+        90,
+        91,
+        92,
+        95,
+        97,
+        98,
+        99
+      ],
+      "selection_counts": {
+        "curved": 20,
+        "edge": 20,
+        "flat": 20,
+        "grid": 20,
+        "soft": 20
+      },
+      "skipped_files_missing_marks": [],
+      "clip_metrics": [
+        {
+          "file": "data/dataset_tex/dot/curved/2026-11-25_curved_01.h5",
+          "surface": "curved",
+          "events_after_segmentation": 151122,
+          "valid_bins": 164,
+          "accuracy_pct": 80.48780487804879
+        },
+        {
+          "file": "data/dataset_tex/dot/curved/2026-11-25_curved_02.h5",
+          "surface": "curved",
+          "events_after_segmentation": 179428,
+          "valid_bins": 164,
+          "accuracy_pct": 71.34146341463415
+        },
+        {
+          "file": "data/dataset_tex/dot/curved/2026-11-26_curved_07.h5",
+          "surface": "curved",
+          "events_after_segmentation": 125590,
+          "valid_bins": 164,
+          "accuracy_pct": 70.73170731707317
+        },
+        {
+          "file": "data/dataset_tex/dot/edge/2026-11-26_edge_02.h5",
+          "surface": "edge",
+          "events_after_segmentation": 198448,
+          "valid_bins": 164,
+          "accuracy_pct": 79.8780487804878
+        },
+        {
+          "file": "data/dataset_tex/dot/edge/2026-11-26_edge_04.h5",
+          "surface": "edge",
+          "events_after_segmentation": 168336,
+          "valid_bins": 164,
+          "accuracy_pct": 76.82926829268293
+        },
+        {
+          "file": "data/dataset_tex/dot/edge/2026-11-27_edge_05.h5",
+          "surface": "edge",
+          "events_after_segmentation": 122260,
+          "valid_bins": 164,
+          "accuracy_pct": 84.7560975609756
+        },
+        {
+          "file": "data/dataset_tex/dot/flat/2026-11-26_flat_02.h5",
+          "surface": "flat",
+          "events_after_segmentation": 256518,
+          "valid_bins": 164,
+          "accuracy_pct": 88.41463414634147
+        },
+        {
+          "file": "data/dataset_tex/dot/flat/2026-11-26_flat_06.h5",
+          "surface": "flat",
+          "events_after_segmentation": 343992,
+          "valid_bins": 164,
+          "accuracy_pct": 89.63414634146342
+        },
+        {
+          "file": "data/dataset_tex/dot/flat/2026-11-26_flat_10.h5",
+          "surface": "flat",
+          "events_after_segmentation": 315990,
+          "valid_bins": 164,
+          "accuracy_pct": 89.02439024390245
+        },
+        {
+          "file": "data/dataset_tex/dot/grid/2026-11-25_grid_04.h5",
+          "surface": "grid",
+          "events_after_segmentation": 252973,
+          "valid_bins": 164,
+          "accuracy_pct": 60.36585365853659
+        },
+        {
+          "file": "data/dataset_tex/dot/grid/2026-11-27_grid_04.h5",
+          "surface": "grid",
+          "events_after_segmentation": 180540,
+          "valid_bins": 164,
+          "accuracy_pct": 91.46341463414635
+        },
+        {
+          "file": "data/dataset_tex/dot/grid/2026-11-27_grid_06.h5",
+          "surface": "grid",
+          "events_after_segmentation": 224628,
+          "valid_bins": 164,
+          "accuracy_pct": 90.85365853658537
+        },
+        {
+          "file": "data/dataset_tex/dot/soft/2026-11-25_soft_03.h5",
+          "surface": "soft",
+          "events_after_segmentation": 173170,
+          "valid_bins": 164,
+          "accuracy_pct": 91.46341463414635
+        },
+        {
+          "file": "data/dataset_tex/dot/soft/2026-11-27_soft_04.h5",
+          "surface": "soft",
+          "events_after_segmentation": 156380,
+          "valid_bins": 164,
+          "accuracy_pct": 85.36585365853658
+        },
+        {
+          "file": "data/dataset_tex/dot/soft/2026-11-27_soft_05.h5",
+          "surface": "soft",
+          "events_after_segmentation": 147076,
+          "valid_bins": 164,
+          "accuracy_pct": 86.58536585365853
+        }
+      ],
+      "evaluation_seconds": 12.208281517028809
+    },
+    "nodot": {
+      "condition": "nodot",
+      "checkpoint": "phase2_texture_dot_ab/demo_kit/models/phase_nodot.pt",
+      "overall_accuracy_pct": 69.6341463414634,
+      "confusion_counts": [
+        [
+          707,
+          42,
+          0
+        ],
+        [
+          273,
+          765,
+          158
+        ],
+        [
+          7,
+          267,
+          241
+        ]
+      ],
+      "confusion_row_normalized": [
+        [
+          0.9439252336448598,
+          0.056074766355140186,
+          0.0
+        ],
+        [
+          0.22826086956521738,
+          0.6396321070234113,
+          0.13210702341137123
+        ],
+        [
+          0.013592233009708738,
+          0.5184466019417475,
+          0.4679611650485437
+        ]
+      ],
+      "per_phase": {
+        "approach": {
+          "precision_pct": 71.63120567375887,
+          "recall_pct": 94.39252336448598,
+          "f1_pct": 81.45161290322581,
+          "support_bins": 749
+        },
+        "touch": {
+          "precision_pct": 71.22905027932961,
+          "recall_pct": 63.96321070234114,
+          "f1_pct": 67.40088105726872,
+          "support_bins": 1196
+        },
+        "retreat": {
+          "precision_pct": 60.40100250626567,
+          "recall_pct": 46.79611650485437,
+          "f1_pct": 52.735229759299784,
+          "support_bins": 515
+        }
+      },
+      "approach_retreat_cross_confusion_pct": 0.6796116504854369,
+      "n_test_clips": 15,
+      "test_indices": [
+        0,
+        1,
+        11,
+        26,
+        28,
+        37,
+        46,
+        50,
+        54,
+        63,
+        73,
+        75,
+        82,
+        93,
+        94
+      ],
+      "test_files": [
+        "data/dataset_tex/nodot/curved/2026-11-27_curved_01.h5",
+        "data/dataset_tex/nodot/curved/2026-11-27_curved_02.h5",
+        "data/dataset_tex/nodot/curved/2026-11-27_curved_12.h5",
+        "data/dataset_tex/nodot/edge/2026-11-27_edge_07.h5",
+        "data/dataset_tex/nodot/edge/2026-11-27_edge_09.h5",
+        "data/dataset_tex/nodot/edge/2026-11-27_edge_18.h5",
+        "data/dataset_tex/nodot/flat/2026-11-27_flat_07.h5",
+        "data/dataset_tex/nodot/flat/2026-11-27_flat_11.h5",
+        "data/dataset_tex/nodot/flat/2026-11-27_flat_15.h5",
+        "data/dataset_tex/nodot/grid/2026-11-27_grid_04.h5",
+        "data/dataset_tex/nodot/grid/2026-11-27_grid_14.h5",
+        "data/dataset_tex/nodot/grid/2026-11-27_grid_16.h5",
+        "data/dataset_tex/nodot/soft/2026-11-27_soft_03.h5",
+        "data/dataset_tex/nodot/soft/2026-11-27_soft_14.h5",
+        "data/dataset_tex/nodot/soft/2026-11-27_soft_15.h5"
+      ],
+      "val_indices": [
+        8,
+        17,
+        18,
+        23,
+        31,
+        39,
+        44,
+        47,
+        52,
+        67,
+        74,
+        78,
+        81,
+        83,
+        96
+      ],
+      "train_indices": [
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        9,
+        10,
+        12,
+        13,
+        14,
+        15,
+        16,
+        19,
+        20,
+        21,
+        22,
+        24,
+        25,
+        27,
+        29,
+        30,
+        32,
+        33,
+        34,
+        35,
+        36,
+        38,
+        40,
+        41,
+        42,
+        43,
+        45,
+        48,
+        49,
+        51,
+        53,
+        55,
+        56,
+        57,
+        58,
+        59,
+        60,
+        61,
+        62,
+        64,
+        65,
+        66,
+        68,
+        69,
+        70,
+        71,
+        72,
+        76,
+        77,
+        79,
+        80,
+        84,
+        85,
+        86,
+        87,
+        88,
+        89,
+        90,
+        91,
+        92,
+        95,
+        97,
+        98,
+        99
+      ],
+      "selection_counts": {
+        "curved": 20,
+        "edge": 20,
+        "flat": 20,
+        "grid": 20,
+        "soft": 20
+      },
+      "skipped_files_missing_marks": [],
+      "clip_metrics": [
+        {
+          "file": "data/dataset_tex/nodot/curved/2026-11-27_curved_01.h5",
+          "surface": "curved",
+          "events_after_segmentation": 176522,
+          "valid_bins": 164,
+          "accuracy_pct": 67.07317073170732
+        },
+        {
+          "file": "data/dataset_tex/nodot/curved/2026-11-27_curved_02.h5",
+          "surface": "curved",
+          "events_after_segmentation": 85794,
+          "valid_bins": 164,
+          "accuracy_pct": 53.04878048780488
+        },
+        {
+          "file": "data/dataset_tex/nodot/curved/2026-11-27_curved_12.h5",
+          "surface": "curved",
+          "events_after_segmentation": 199782,
+          "valid_bins": 164,
+          "accuracy_pct": 61.58536585365854
+        },
+        {
+          "file": "data/dataset_tex/nodot/edge/2026-11-27_edge_07.h5",
+          "surface": "edge",
+          "events_after_segmentation": 161074,
+          "valid_bins": 164,
+          "accuracy_pct": 40.853658536585364
+        },
+        {
+          "file": "data/dataset_tex/nodot/edge/2026-11-27_edge_09.h5",
+          "surface": "edge",
+          "events_after_segmentation": 140746,
+          "valid_bins": 164,
+          "accuracy_pct": 64.02439024390245
+        },
+        {
+          "file": "data/dataset_tex/nodot/edge/2026-11-27_edge_18.h5",
+          "surface": "edge",
+          "events_after_segmentation": 106509,
+          "valid_bins": 164,
+          "accuracy_pct": 70.1219512195122
+        },
+        {
+          "file": "data/dataset_tex/nodot/flat/2026-11-27_flat_07.h5",
+          "surface": "flat",
+          "events_after_segmentation": 256686,
+          "valid_bins": 164,
+          "accuracy_pct": 73.78048780487805
+        },
+        {
+          "file": "data/dataset_tex/nodot/flat/2026-11-27_flat_11.h5",
+          "surface": "flat",
+          "events_after_segmentation": 178560,
+          "valid_bins": 164,
+          "accuracy_pct": 81.09756097560977
+        },
+        {
+          "file": "data/dataset_tex/nodot/flat/2026-11-27_flat_15.h5",
+          "surface": "flat",
+          "events_after_segmentation": 200486,
+          "valid_bins": 164,
+          "accuracy_pct": 74.39024390243902
+        },
+        {
+          "file": "data/dataset_tex/nodot/grid/2026-11-27_grid_04.h5",
+          "surface": "grid",
+          "events_after_segmentation": 147334,
+          "valid_bins": 164,
+          "accuracy_pct": 76.21951219512195
+        },
+        {
+          "file": "data/dataset_tex/nodot/grid/2026-11-27_grid_14.h5",
+          "surface": "grid",
+          "events_after_segmentation": 173524,
+          "valid_bins": 164,
+          "accuracy_pct": 78.04878048780488
+        },
+        {
+          "file": "data/dataset_tex/nodot/grid/2026-11-27_grid_16.h5",
+          "surface": "grid",
+          "events_after_segmentation": 187322,
+          "valid_bins": 164,
+          "accuracy_pct": 88.41463414634147
+        },
+        {
+          "file": "data/dataset_tex/nodot/soft/2026-11-27_soft_03.h5",
+          "surface": "soft",
+          "events_after_segmentation": 87244,
+          "valid_bins": 164,
+          "accuracy_pct": 73.17073170731707
+        },
+        {
+          "file": "data/dataset_tex/nodot/soft/2026-11-27_soft_14.h5",
+          "surface": "soft",
+          "events_after_segmentation": 139412,
+          "valid_bins": 164,
+          "accuracy_pct": 73.17073170731707
+        },
+        {
+          "file": "data/dataset_tex/nodot/soft/2026-11-27_soft_15.h5",
+          "surface": "soft",
+          "events_after_segmentation": 124668,
+          "valid_bins": 164,
+          "accuracy_pct": 69.51219512195121
+        }
+      ],
+      "evaluation_seconds": 9.965458154678345
+    }
+  }
+}

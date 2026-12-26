@@ -1,0 +1,73 @@
+{
+  "arch": "tex",
+  "model": "/home/ronald/tactile-sensing/phase2_texture_dot_ab/demo_kit/models/tex_champion.pt",
+  "seconds": 8.0,
+  "per_second_counts": [
+    [
+      0,
+      2,
+      6,
+      0,
+      0
+    ],
+    [
+      0,
+      3,
+      7,
+      0,
+      0
+    ],
+    [
+      0,
+      4,
+      9,
+      0,
+      0
+    ],
+    [
+      0,
+      3,
+      6,
+      0,
+      0
+    ],
+    [
+      0,
+      3,
+      7,
+      0,
+      0
+    ],
+    [
+      0,
+      4,
+      9,
+      0,
+      0
+    ],
+    [
+      0,
+      3,
+      10,
+      0,
+      0
+    ],
+    [
+      0,
+      3,
+      5,
+      0,
+      0
+    ]
+  ],
+  "total_counts": [
+    0,
+    25,
+    59,
+    0,
+    0
+  ],
+  "total_spikes": 84,
+  "mean_spikes_per_second": 10.5,
+  "note": "sensor disabled; zero injected input; fresh deploy"
+}
